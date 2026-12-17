@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +12,7 @@ import android.widget.Toast
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.AppEntry
 import io.github.prop4n.cascade.apps.AppRepository
+import io.github.prop4n.cascade.drawer.DrawerMotion
 import io.github.prop4n.cascade.drawer.DrawerView
 import io.github.prop4n.cascade.icons.IconLoader
 import io.github.prop4n.cascade.prefsui.SettingsActivity
@@ -20,7 +20,6 @@ import io.github.prop4n.cascade.settings.Settings
 import io.github.prop4n.cascade.settings.SharedPrefsStore
 import io.github.prop4n.cascade.sheet.SheetMenu
 import io.github.prop4n.cascade.theme.Appearance
-import kotlin.math.abs
 
 class HomeActivity : Activity() {
 
@@ -29,7 +28,7 @@ class HomeActivity : Activity() {
     private lateinit var icons: IconLoader
     private lateinit var favorites: FavoritesView
     private lateinit var drawer: DrawerView
-    private lateinit var gestures: GestureDetector
+    private lateinit var dragHandler: DrawerDragHandler
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,7 +42,6 @@ class HomeActivity : Activity() {
             this,
             onLaunch = ::launchFromDrawer,
             onLongClick = { entry, _ -> showAppMenu(entry) },
-            onOpenChanged = { open -> favorites.visibility = if (open) View.INVISIBLE else View.VISIBLE },
             onMenu = ::showHomeMenu,
             icons = icons,
         )
@@ -59,22 +57,16 @@ class HomeActivity : Activity() {
         }
         setContentView(root)
 
-        gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                if (e1 == null) return false
-                val dy = e2.y - e1.y
-                if (abs(dy) < abs(e2.x - e1.x)) return false
-                if (dy < 0 && !drawer.isOpen) {
-                    drawer.open()
-                    return true
-                }
-                if (dy > 0 && drawer.isOpen && drawer.isScrolledToTop) {
-                    drawer.close()
-                    return true
-                }
-                return false
-            }
-        })
+        val shiftPx = HOME_SHIFT_DP * resources.displayMetrics.density
+        drawer.onProgress = { p ->
+            favorites.alpha = DrawerMotion.homeAlpha(p)
+            favorites.translationY = DrawerMotion.homeShift(p) * shiftPx
+        }
+        dragHandler = DrawerDragHandler(this, drawer) { event ->
+            val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+        }
 
         settings.addListener { render() }
         repository.addListener { apps ->
@@ -86,7 +78,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        gestures.onTouchEvent(event)
+        if (dragHandler.onTouch(event)) return true
         return super.dispatchTouchEvent(event)
     }
 
@@ -156,5 +148,6 @@ class HomeActivity : Activity() {
 
     private companion object {
         const val MENU_ICON_DP = 40
+        const val HOME_SHIFT_DP = 48
     }
 }

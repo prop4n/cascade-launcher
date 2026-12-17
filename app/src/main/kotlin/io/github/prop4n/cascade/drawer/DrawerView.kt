@@ -2,6 +2,7 @@ package io.github.prop4n.cascade.drawer
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
@@ -14,15 +15,21 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.AppEntry
 import io.github.prop4n.cascade.home.AppListAdapter
+import io.github.prop4n.cascade.home.FlatLinearLayout
 import io.github.prop4n.cascade.icons.IconLoader
 import io.github.prop4n.cascade.home.padForSystemBars
 import io.github.prop4n.cascade.search.AppSearch
 import io.github.prop4n.cascade.theme.Appearance
+import io.github.prop4n.cascade.theme.Palette
 import io.github.prop4n.cascade.theme.applyType
 
 /** Full-screen overlay listing every app, with search and an alphabetical index. */
@@ -30,7 +37,6 @@ class DrawerView(
     context: Context,
     private val onLaunch: (AppEntry) -> Unit,
     onLongClick: (AppEntry, View) -> Unit,
-    private val onOpenChanged: (Boolean) -> Unit,
     private val onMenu: () -> Unit,
     icons: IconLoader,
 ) : FrameLayout(context) {
@@ -40,7 +46,7 @@ class DrawerView(
     private val layoutManager = LinearLayoutManager(context)
     private val list = RecyclerView(context)
     private val search = EditText(context)
-    private val pill = LinearLayout(context)
+    private val pill = FlatLinearLayout(context)
     private val menuButton = ImageView(context)
     private val index = AlphabetIndexView(context) { letter ->
         val position = AlphabetIndex.positionOf(letter, shown.map { it.label })
@@ -50,12 +56,24 @@ class DrawerView(
     private var all: List<AppEntry> = emptyList()
     private var shown: List<AppEntry> = emptyList()
 
-    val isOpen: Boolean get() = visibility == VISIBLE
+    private var scrim = Color.TRANSPARENT
+    private val scrimDrawable = ColorDrawable(Color.TRANSPARENT)
+    private var settling: SpringAnimation? = null
+
+    /** 0 closed, 1 open. Set through [moveTo] or [settle]. */
+    var progress = 0f
+        private set
+
+    /** Called whenever [progress] changes, so the home content can step aside. */
+    var onProgress: ((Float) -> Unit)? = null
+
+    val isOpen: Boolean get() = progress > 0f
     val isScrolledToTop: Boolean get() = !list.canScrollVertically(-1)
 
     init {
         visibility = GONE
         isClickable = true
+        background = scrimDrawable
         padForSystemBars(includeKeyboard = true)
 
         search.apply {
@@ -75,6 +93,11 @@ class DrawerView(
         list.apply {
             this.layoutManager = this@DrawerView.layoutManager
             adapter = this@DrawerView.adapter
+            // A row that appears while the drawer is still opening joins the choreography.
+            addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(view: View) = placeRow(view, null)
+                override fun onChildViewDetachedFromWindow(view: View) = Unit
+            })
             clipToPadding = false
             setPadding((28 * density).toInt(), 0, (40 * density).toInt(), 0)
         }
@@ -111,7 +134,8 @@ class DrawerView(
     fun setAppearance(appearance: Appearance) {
         val palette = appearance.palette
         val margin = (appearance.sideMarginDp * density).toInt()
-        setBackgroundColor(palette.scrim)
+        scrim = palette.scrim
+        applyProgress()
         adapter.setAppearance(appearance)
         search.applyType(appearance, SEARCH_SIZE_SP)
         search.setHintTextColor(palette.muted)
@@ -128,26 +152,99 @@ class DrawerView(
         index.setColor(palette.text)
     }
 
-    fun open() {
-        if (isOpen) return
-        list.stopScroll()
-        list.scrollToPosition(0)
-        alpha = 0f
-        translationY = height * 0.04f
-        visibility = VISIBLE
-        onOpenChanged(true)
-        animate().alpha(1f).translationY(0f).setDuration(ANIMATION_MS)
-    }
+    fun open() = settle(1f)
 
     fun close() {
-        if (!isOpen) return
         hideKeyboard()
-        animate().alpha(0f).translationY(height * 0.04f).setDuration(ANIMATION_MS).withEndAction {
-            visibility = GONE
-            onOpenChanged(false)
-            search.text.clear()
+        settle(0f)
+    }
+
+    /** Follows a finger: the drawer is wherever [value] says, with no animation of its own. */
+    fun moveTo(value: Float) {
+        stopSettling()
+        if (progress == 0f && value > 0f) {
+            list.stopScroll()
             list.scrollToPosition(0)
         }
+        progress = value.coerceIn(0f, 1f)
+        applyProgress()
+    }
+
+    fun stopSettling() {
+        settling?.cancel()
+        settling = null
+    }
+
+    /**
+     * Lets go of the drawer: a spring carries it to [target] (0 or 1), starting at the speed the
+     * finger had so the hand-over is seamless. [velocity] is in progress units per second.
+     */
+    fun settle(target: Float, velocity: Float = 0f) {
+        stopSettling()
+        if (progress == target) {
+            applyProgress()
+            if (target == 0f) reset()
+            return
+        }
+        val spring = SpringForce(target).apply {
+            dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
+            stiffness = if (target > progress) OPEN_STIFFNESS else CLOSE_STIFFNESS
+        }
+        settling = SpringAnimation(FloatValueHolder(progress)).apply {
+            this.spring = spring
+            setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_ALPHA)
+            setStartVelocity(velocity)
+            addUpdateListener { _, value, _ ->
+                progress = value.coerceIn(0f, 1f)
+                applyProgress()
+            }
+            addEndListener { _, canceled, _, _ ->
+                if (canceled) return@addEndListener
+                progress = target
+                applyProgress()
+                if (target == 0f) reset()
+            }
+            start()
+        }
+    }
+
+    /** Back to a clean slate once closed. Skips work that is already done. */
+    private fun reset() {
+        if (search.text.isNotEmpty()) search.text.clear()
+        if (!isScrolledToTop) list.scrollToPosition(0)
+    }
+
+    private fun applyProgress() {
+        val p = progress
+        visibility = if (p > 0f) VISIBLE else GONE
+        scrimDrawable.color = Palette.withAlpha(scrim, Color.alpha(scrim) / 255f * p)
+
+        val pillPosition = DrawerMotion.pill(p)
+        pill.translationY = -(1f - pillPosition) * PILL_DROP_DP * density
+        pill.alpha = DrawerMotion.pillAlpha(p)
+        val pillScale = PILL_MIN_SCALE + (1f - PILL_MIN_SCALE) * pillPosition.coerceIn(0f, 1f)
+        pill.scaleX = pillScale
+        pill.scaleY = pillScale
+        index.alpha = DrawerMotion.indexAlpha(p)
+
+        for (i in 0 until list.childCount) placeRow(list.getChildAt(i), i)
+        onProgress?.invoke(p)
+    }
+
+    /**
+     * Puts one row at its place in the arrival sequence. [slot] is its rank among the visible
+     * rows; a row that has just been attached does not know it yet and works it out.
+     */
+    private fun placeRow(row: View, slot: Int?) {
+        if (progress >= 1f) {
+            row.alpha = 1f
+            row.translationY = 0f
+            return
+        }
+        val rank = slot ?: (list.getChildAdapterPosition(row) - layoutManager.findFirstVisibleItemPosition())
+        val arrival = DrawerMotion.row(progress, rank.coerceAtLeast(0), shown.size)
+        row.alpha = arrival
+        row.translationY = (1f - arrival) * ROW_RISE_DP * density
     }
 
     private fun refresh() {
@@ -165,7 +262,11 @@ class DrawerView(
     }
 
     private companion object {
-        const val ANIMATION_MS = 160L
+        const val OPEN_STIFFNESS = 550f
+        const val CLOSE_STIFFNESS = 750f
+        const val PILL_DROP_DP = 140
+        const val PILL_MIN_SCALE = 0.94f
+        const val ROW_RISE_DP = 36
         const val SEARCH_SIZE_SP = 20
         const val INDEX_WIDTH_DP = 32
     }

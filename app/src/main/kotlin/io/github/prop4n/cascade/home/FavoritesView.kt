@@ -27,6 +27,8 @@ class FavoritesView(
     private val onLongClick: (AppEntry, View) -> Unit,
 ) : FrameLayout(context) {
 
+    override fun hasOverlappingRendering(): Boolean = false
+
     private val density = resources.displayMetrics.density
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val headerSlot = FrameLayout(context)

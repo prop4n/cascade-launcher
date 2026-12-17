@@ -6,14 +6,13 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.prop4n.cascade.theme.Appearance
 import io.github.prop4n.cascade.theme.applyType
 import io.github.prop4n.cascade.theme.horizontalGravity
 
 /** One app in a list: an optional icon, then the label. Shared by the home screen and the drawer. */
-class AppRow(context: Context) : LinearLayout(context) {
+class AppRow(context: Context) : FlatLinearLayout(context) {
 
     private val density = resources.displayMetrics.density
     private val icon = ImageView(context)
