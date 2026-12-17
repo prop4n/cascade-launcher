@@ -13,11 +13,12 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
-import io.github.prop4n.cascade.home.padForSystemBars
 import io.github.prop4n.cascade.theme.Palette
 
 /**
@@ -44,14 +45,22 @@ class SheetMenu(private val host: FrameLayout, private val palette: Palette) {
         if (isShowing) return
         val sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(20), dp(16), dp(16))
+            // The layer is added after the window sent its insets, so read them now: the sheet runs
+            // under the gesture bar, and the last row keeps clear of it with some air to spare.
+            val bars = ViewCompat.getRootWindowInsets(host)
+                ?.getInsets(WindowInsetsCompat.Type.systemBars())
+            setPadding(
+                dp(16) + (bars?.left ?: 0),
+                dp(20),
+                dp(16) + (bars?.right ?: 0),
+                dp(BOTTOM_AIR_DP) + (bars?.bottom ?: 0),
+            )
             background = GradientDrawable().apply {
                 setColor(palette.sheet)
                 val r = dp(32).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
             isClickable = true
-            padForSystemBars(top = false)
         }
         sheet.addView(header(title, icon))
         items.forEach { item ->
@@ -161,6 +170,7 @@ class SheetMenu(private val host: FrameLayout, private val palette: Palette) {
     }
 
     private companion object {
+        const val BOTTOM_AIR_DP = 24
         const val RISE_STIFFNESS = 600f
         const val RISE_MS = 220L
         const val FALL_MS = 180L
