@@ -22,6 +22,7 @@ import io.github.prop4n.cascade.category.CategoryClassifier
 import io.github.prop4n.cascade.category.IconChoice
 import io.github.prop4n.cascade.settings.IconStyle
 import io.github.prop4n.cascade.theme.Appearance
+import io.github.prop4n.cascade.theme.TilePaint
 
 /**
  * Draws app icons into small bitmaps and keeps a bounded number of them.
@@ -46,7 +47,7 @@ class IconLoader(
         val palette = appearance.palette
         val choice = choiceFor(entry.key)
             ?: if (appearance.iconStyle == IconStyle.CATEGORY) IconChoice.Glyph(categoryOf(entry)) else null
-        val key = "${entry.key}|${appearance.iconStyle}|$px|${palette.badge}|${choice?.encode()}"
+        val key = "${entry.key}|${appearance.iconStyle}|${appearance.tileStyle}|${appearance.tileShape}|$px|${palette.badge}|${choice?.encode()}"
         cache.get(key)?.let { return it }
 
         val bitmap = when (choice) {
@@ -63,21 +64,39 @@ class IconLoader(
         return bitmap
     }
 
-    /** A category glyph on the tinted tile, also used to preview the choices in the picker. */
+    /** A category glyph on a tile in the chosen style, also used to preview the picker's choices. */
     fun glyph(category: AppCategory, appearance: Appearance, px: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val radius = px * CORNER_RATIO
-        canvas.drawRoundRect(
-            0f, 0f, px.toFloat(), px.toFloat(), radius, radius,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = appearance.palette.badge },
-        )
+        val spec = TilePaint.of(appearance.tileStyle, appearance.palette)
+        drawTile(canvas, px, appearance, spec)
         val glyph = ContextCompat.getDrawable(context, category.drawableRes())?.mutate() ?: return bitmap
-        glyph.setTint(appearance.palette.onBadge)
-        val inset = (px * GLYPH_INSET).toInt()
+        glyph.setTint(spec.glyph)
+        val inset = (px * spec.glyphInset).toInt()
         glyph.setBounds(inset, inset, px - inset, px - inset)
         glyph.draw(canvas)
         return bitmap
+    }
+
+    /** The tile behind a glyph: a fill and/or an outline, in the chosen shape. */
+    private fun drawTile(canvas: Canvas, px: Int, appearance: Appearance, spec: TilePaint) {
+        val side = px.toFloat()
+        val radius = side * appearance.tileShape.radiusRatio
+        if (spec.fill != 0) {
+            canvas.drawRoundRect(0f, 0f, side, side, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = spec.fill })
+        }
+        if (spec.stroke != 0) {
+            val width = spec.strokeDp * density
+            val half = width / 2f
+            canvas.drawRoundRect(
+                half, half, side - half, side - half, radius - half, radius - half,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = width
+                    color = spec.stroke
+                },
+            )
+        }
     }
 
     fun categoryOf(entry: AppEntry): AppCategory = categories.getOrPut(entry.key) {
@@ -92,7 +111,7 @@ class IconLoader(
     private fun render(drawable: Drawable, appearance: Appearance, px: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val radius = px * CORNER_RATIO
+        val radius = px * appearance.tileShape.radiusRatio
         val clip = Path().apply { addRoundRect(RectF(0f, 0f, px.toFloat(), px.toFloat()), radius, radius, Path.Direction.CW) }
         val palette = appearance.palette
 
@@ -101,8 +120,9 @@ class IconLoader(
         val mono = if (appearance.iconStyle == IconStyle.THEMED) monochromeOf(drawable) else null
         when {
             mono != null -> {
-                canvas.drawRoundRect(0f, 0f, px.toFloat(), px.toFloat(), radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.badge })
-                mono.mutate().setTint(palette.onBadge)
+                val spec = TilePaint.of(appearance.tileStyle, palette)
+                drawTile(canvas, px, appearance, spec)
+                mono.mutate().setTint(spec.glyph)
                 drawLayer(canvas, mono, px)
             }
             drawable is AdaptiveIconDrawable -> {
@@ -154,10 +174,7 @@ class IconLoader(
 
     private companion object {
         const val CACHE_ENTRIES = 48
-        const val CORNER_RATIO = 0.30f
 
-        /** Share of the tile left empty around a glyph on each side. */
-        const val GLYPH_INSET = 0.19f
         const val MAX_CHANNEL = 255f
         const val LUMA_R = 0.213f
         const val LUMA_G = 0.715f

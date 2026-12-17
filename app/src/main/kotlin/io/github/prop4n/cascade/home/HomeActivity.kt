@@ -20,7 +20,9 @@ import io.github.prop4n.cascade.prefsui.SettingsActivity
 import io.github.prop4n.cascade.settings.Settings
 import io.github.prop4n.cascade.settings.SharedPrefsStore
 import io.github.prop4n.cascade.sheet.SheetMenu
+import io.github.prop4n.cascade.settings.ThemePalette
 import io.github.prop4n.cascade.theme.Appearance
+import io.github.prop4n.cascade.theme.WallpaperSeeds
 
 class HomeActivity : Activity() {
 
@@ -109,7 +111,8 @@ class HomeActivity : Activity() {
     private fun appearance(): Appearance {
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
-        return Appearance.from(settings, night)
+        val seed = if (settings.themePalette == ThemePalette.WALLPAPER) WallpaperSeeds.read(this) else null
+        return Appearance.from(settings, night, seed)
     }
 
     private fun render() {

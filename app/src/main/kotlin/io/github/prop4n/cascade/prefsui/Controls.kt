@@ -2,6 +2,9 @@ package io.github.prop4n.cascade.prefsui
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -11,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import io.github.prop4n.cascade.R
+import io.github.prop4n.cascade.settings.ThemePalette
 import io.github.prop4n.cascade.theme.Palette
 import io.github.prop4n.cascade.ui.badgeView
 import io.github.prop4n.cascade.ui.dp
@@ -189,3 +193,88 @@ internal fun pageHeader(context: Context, palette: Palette, title: String, onBac
             setSingleLine()
         })
     }
+
+
+/** One colored disc: a tile color and an accent color split on the diagonal, ringed when chosen. */
+private class SwatchView(context: Context, private val sample: Palette, private val ring: Int) : View(context) {
+
+    var selectedState = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(canvas: Canvas) {
+        val ringWidth = context.dp(2).toFloat()
+        val gap = context.dp(3)
+        val inset = ringWidth + gap
+        val disc = RectF(inset, inset, width - inset, height - inset)
+        paint.style = Paint.Style.FILL
+        paint.color = sample.badge or 0xFF000000.toInt()
+        canvas.drawArc(disc, 135f, 180f, true, paint)
+        paint.color = sample.accent
+        canvas.drawArc(disc, -45f, 180f, true, paint)
+        // A hairline keeps pale discs visible on a pale sheet and dark ones on a dark sheet.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = context.dp(1).toFloat()
+        paint.color = Palette.withAlpha(ring, 0.25f)
+        canvas.drawOval(disc, paint)
+        if (selectedState) {
+            paint.strokeWidth = ringWidth
+            paint.color = ring
+            canvas.drawOval(RectF(ringWidth / 2, ringWidth / 2, width - ringWidth / 2, height - ringWidth / 2), paint)
+        }
+    }
+}
+
+/** A row of palette discs with their names underneath. */
+internal class PaletteSwatches(
+    context: Context,
+    private val palette: Palette,
+    private val items: List<Item>,
+    selected: ThemePalette,
+    private val onSelect: (ThemePalette) -> Unit,
+) : LinearLayout(context) {
+
+    class Item(val id: ThemePalette, val name: String, val sample: Palette)
+
+    private val discs = mutableListOf<SwatchView>()
+    private val labels = mutableListOf<TextView>()
+
+    init {
+        items.forEach { item ->
+            val disc = SwatchView(context, item.sample, palette.text)
+            val label = TextView(context).apply {
+                text = item.name
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setSingleLine()
+            }
+            discs += disc
+            labels += label
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setOnClickListener {
+                    refresh(item.id)
+                    onSelect(item.id)
+                }
+                addView(disc, LayoutParams(context.dp(52), context.dp(52)))
+                addView(label, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = context.dp(4)
+                })
+            }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        refresh(selected)
+    }
+
+    private fun refresh(selected: ThemePalette) {
+        items.forEachIndexed { i, item ->
+            val on = item.id == selected
+            discs[i].selectedState = on
+            labels[i].setTextColor(if (on) palette.text else palette.muted)
+        }
+    }
+}

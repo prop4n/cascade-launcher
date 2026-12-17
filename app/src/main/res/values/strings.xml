@@ -57,6 +57,23 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="theme_mode">Mode</string>
+    <string name="palette">Palette</string>
+    <string name="palette_mist">Mist</string>
+    <string name="palette_moss">Moss</string>
+    <string name="palette_dusk">Dusk</string>
+    <string name="palette_sand">Sand</string>
+    <string name="palette_ink">Ink</string>
+    <string name="palette_wallpaper">Wallpaper</string>
+    <string name="tile_style">Tile</string>
+    <string name="tile_filled">Filled</string>
+    <string name="tile_soft">Soft</string>
+    <string name="tile_outline">Outline</string>
+    <string name="tile_bare">Bare</string>
+    <string name="tile_shape">Shape</string>
+    <string name="shape_rounded">Rounded</string>
+    <string name="shape_circle">Circle</string>
+    <string name="shape_sharp">Sharp</string>
     <string name="reset_appearance">Reset appearance</string>
     <string name="reset_summary">Back to the default look</string>
 </resources>

@@ -24,8 +24,12 @@ import io.github.prop4n.cascade.settings.Settings
 import io.github.prop4n.cascade.settings.SharedPrefsStore
 import io.github.prop4n.cascade.settings.TextAlignment
 import io.github.prop4n.cascade.settings.TextCase
+import io.github.prop4n.cascade.settings.TileShape
+import io.github.prop4n.cascade.settings.TileStyle
 import io.github.prop4n.cascade.settings.ThemeMode
+import io.github.prop4n.cascade.settings.ThemePalette
 import io.github.prop4n.cascade.theme.Appearance
+import io.github.prop4n.cascade.theme.WallpaperSeeds
 import io.github.prop4n.cascade.theme.Palette
 import io.github.prop4n.cascade.ui.badgeView
 import io.github.prop4n.cascade.ui.dp
@@ -74,7 +78,8 @@ class SettingsActivity : Activity() {
     private fun appearance(): Appearance {
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
-        return Appearance.from(settings, night)
+        val seed = if (settings.themePalette == ThemePalette.WALLPAPER) WallpaperSeeds.read(this) else null
+        return Appearance.from(settings, night, seed)
     }
 
     private fun refreshPreview() {
@@ -270,10 +275,21 @@ class SettingsActivity : Activity() {
             R.string.icons_category to IconStyle.CATEGORY,
         ), settings.iconStyle) { settings.iconStyle = it },
         slider(R.string.icon_size, 32, 64, 2, settings.iconSizeDp, { "$it dp" }) { settings.iconSizeDp = it },
+        segmented(R.string.tile_style, listOf(
+            R.string.tile_filled to TileStyle.FILLED,
+            R.string.tile_soft to TileStyle.SOFT,
+            R.string.tile_outline to TileStyle.OUTLINE,
+            R.string.tile_bare to TileStyle.NONE,
+        ), settings.tileStyle) { settings.tileStyle = it },
+        segmented(R.string.tile_shape, listOf(
+            R.string.shape_rounded to TileShape.ROUNDED,
+            R.string.shape_circle to TileShape.CIRCLE,
+            R.string.shape_sharp to TileShape.SHARP,
+        ), settings.tileShape) { settings.tileShape = it },
     )
 
     private fun themeCards(): List<View> = listOf(
-        segmented(R.string.section_theme, listOf(
+        segmented(R.string.theme_mode, listOf(
             R.string.theme_system to ThemeMode.SYSTEM,
             R.string.theme_light to ThemeMode.LIGHT,
             R.string.theme_dark to ThemeMode.DARK,
@@ -281,14 +297,32 @@ class SettingsActivity : Activity() {
             settings.themeMode = it
             buildScreen()
         },
+        paletteCard(),
     )
+
+    /** Every palette drawn in the current light or dark mode, so the choice shows what it will look like. */
+    private fun paletteCard(): View {
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val seed = WallpaperSeeds.read(this)
+        val items = ThemePalette.entries.map { id ->
+            PaletteSwatches.Item(id, getString(paletteName(id)), Palette.resolve(settings.themeMode, night, id, seed))
+        }
+        return settingCard(this, palette).apply {
+            addView(settingTitle(this@SettingsActivity, palette, getString(R.string.palette)))
+            addView(PaletteSwatches(this@SettingsActivity, palette, items, settings.themePalette) {
+                settings.themePalette = it
+                buildScreen()
+            })
+        }
+    }
 
     /** What each category currently holds, shown under its name on the list. */
     private fun summary(target: Category): String = when (target) {
         Category.LAYOUT -> listOf(positionName(settings.favoritesPosition), alignmentName(settings.textAlignment))
         Category.TYPE -> listOf(fontName(settings.fontFamily), "${settings.favoritesTextSizeSp} sp")
-        Category.ICONS -> listOf(iconStyleName(settings.iconStyle), "${settings.iconSizeDp} dp")
-        Category.THEME -> listOf(themeName(settings.themeMode))
+        Category.ICONS -> listOf(iconStyleName(settings.iconStyle), tileShapeName(settings.tileShape), "${settings.iconSizeDp} dp")
+        Category.THEME -> listOf(getString(paletteName(settings.themePalette)), themeName(settings.themeMode))
     }.joinToString(" · ")
 
     // endregion
@@ -353,6 +387,21 @@ class SettingsActivity : Activity() {
         IconStyle.ORIGINAL -> R.string.icons_original
         IconStyle.THEMED -> R.string.icons_themed
         IconStyle.CATEGORY -> R.string.icons_category
+    })
+
+    private fun paletteName(v: ThemePalette) = when (v) {
+        ThemePalette.MIST -> R.string.palette_mist
+        ThemePalette.MOSS -> R.string.palette_moss
+        ThemePalette.DUSK -> R.string.palette_dusk
+        ThemePalette.SAND -> R.string.palette_sand
+        ThemePalette.INK -> R.string.palette_ink
+        ThemePalette.WALLPAPER -> R.string.palette_wallpaper
+    }
+
+    private fun tileShapeName(v: TileShape) = getString(when (v) {
+        TileShape.ROUNDED -> R.string.shape_rounded
+        TileShape.CIRCLE -> R.string.shape_circle
+        TileShape.SHARP -> R.string.shape_sharp
     })
 
     private fun themeName(v: ThemeMode) = getString(when (v) {
