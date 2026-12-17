@@ -67,7 +67,7 @@ class FavoritesView(
             column.addView(hint(appearance))
             return
         }
-        val height = (appearance.rowHeightDp * density).toInt()
+        val height = (rowHeightDp(appearance, entries.size, clockLeadsList) * density).toInt()
         entries.forEach { entry ->
             column.addView(AppRow(context).apply {
                 bind(entry.label, appearance, appearance.favoritesSizeSp, height, icons.load(entry, appearance))
@@ -78,6 +78,14 @@ class FavoritesView(
                 }
             })
         }
+    }
+
+    /** The row height, squeezed if needed so the favorites leave the swipe area free. */
+    private fun rowHeightDp(appearance: Appearance, count: Int, clockLeadsList: Boolean): Int {
+        val screenDp = resources.displayMetrics.heightPixels / density
+        val clockDp = if (clockLeadsList && appearance.showClock) CLOCK_BLOCK_DP else 0
+        val available = screenDp * FavoritesLayout.MAX_SCREEN_FRACTION - clockDp - COLUMN_PADDING_DP
+        return FavoritesLayout.rowHeightDp(appearance.rowHeightDp, count, available)
     }
 
     private fun hint(appearance: Appearance) = TextView(context).apply {
@@ -93,5 +101,9 @@ class FavoritesView(
 
     private companion object {
         const val HINT_SIZE_SP = 16
+
+        /** Time at 64 sp plus the date, and the padding above and below the list. */
+        const val CLOCK_BLOCK_DP = 110
+        const val COLUMN_PADDING_DP = 40
     }
 }
