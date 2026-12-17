@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -70,6 +71,11 @@ class SheetMenu(private val activity: Activity, private val palette: Palette) {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setDimAmount(0.5f)
             WindowCompat.setDecorFitsSystemWindows(this, false)
+            // A dialog window keeps a black navigation bar unless told otherwise; paint it like the
+            // sheet so the sheet's color runs unbroken behind the gesture handle.
+            @Suppress("DEPRECATION")
+            navigationBarColor = palette.sheet
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isNavigationBarContrastEnforced = false
         }
         dialog.show()
     }
