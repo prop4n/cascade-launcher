@@ -29,6 +29,8 @@ class HomeActivity : Activity() {
     private lateinit var favorites: FavoritesView
     private lateinit var drawer: DrawerView
     private lateinit var dragHandler: DrawerDragHandler
+    private lateinit var root: FrameLayout
+    private var sheet: SheetMenu? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,7 +48,7 @@ class HomeActivity : Activity() {
             icons = icons,
         )
 
-        val root = FrameLayout(this).apply {
+        root = FrameLayout(this).apply {
             val fill = ViewGroup.LayoutParams.MATCH_PARENT
             addView(favorites, FrameLayout.LayoutParams(fill, fill))
             addView(drawer, FrameLayout.LayoutParams(fill, fill))
@@ -78,6 +80,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (sheet?.isShowing == true) return super.dispatchTouchEvent(event)
         if (dragHandler.onTouch(event)) return true
         return super.dispatchTouchEvent(event)
     }
@@ -94,7 +97,7 @@ class HomeActivity : Activity() {
 
     @Deprecated("Back only closes the drawer; a launcher has nowhere else to go.")
     override fun onBackPressed() {
-        drawer.close()
+        if (sheet?.isShowing == true) sheet?.dismiss() else drawer.close()
     }
 
     override fun onDestroy() {
@@ -132,7 +135,7 @@ class HomeActivity : Activity() {
             }
         }
         val info = SheetMenu.Item(R.drawable.ic_info, getString(R.string.app_info)) { repository.showAppInfo(entry) }
-        SheetMenu(this, appearance.palette).show(
+        openSheet(appearance).show(
             entry.label,
             icons.load(entry, appearance, sizeDp = MENU_ICON_DP),
             listOf(pin, info),
@@ -143,8 +146,11 @@ class HomeActivity : Activity() {
         val settingsItem = SheetMenu.Item(R.drawable.ic_settings, getString(R.string.menu_settings)) {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        SheetMenu(this, appearance().palette).show(getString(R.string.app_name), null, listOf(settingsItem))
+        openSheet(appearance()).show(getString(R.string.app_name), null, listOf(settingsItem))
     }
+
+    private fun openSheet(appearance: Appearance): SheetMenu =
+        SheetMenu(root, appearance.palette).also { sheet = it }
 
     private companion object {
         const val MENU_ICON_DP = 40

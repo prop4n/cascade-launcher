@@ -1,38 +1,48 @@
 package io.github.prop4n.cascade.sheet
 
-import android.app.Activity
-import android.app.Dialog
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.Window
+import android.view.animation.AccelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.view.WindowCompat
+import androidx.core.view.doOnLayout
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import io.github.prop4n.cascade.home.padForSystemBars
 import io.github.prop4n.cascade.theme.Palette
 
-/** A sheet that rises from the bottom with a title and a short list of actions. */
-class SheetMenu(private val activity: Activity, private val palette: Palette) {
+/**
+ * A sheet that rises from the bottom with a title and a short list of actions.
+ *
+ * It is a layer inside [host] rather than a dialog: a dialog window stays clear of the
+ * navigation bar, which left a strip of another black under the sheet. Inside the activity
+ * window the sheet simply runs to the bottom edge, behind the gesture handle.
+ */
+class SheetMenu(private val host: FrameLayout, private val palette: Palette) {
 
     class Item(val iconRes: Int, val label: String, val onClick: () -> Unit)
 
-    private val density = activity.resources.displayMetrics.density
+    private val context: Context = host.context
+    private val density = context.resources.displayMetrics.density
+    private var layer: FrameLayout? = null
+    private var sheet: LinearLayout? = null
+
+    val isShowing: Boolean get() = layer != null
 
     private fun dp(value: Int) = (value * density).toInt()
 
     fun show(title: String, icon: Bitmap?, items: List<Item>) {
-        val dialog = Dialog(activity).apply {
-            requestWindowFeature(Window.FEATURE_NO_TITLE)
-        }
-        val sheet = LinearLayout(activity).apply {
+        if (isShowing) return
+        val sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(16))
             background = GradientDrawable().apply {
@@ -40,81 +50,106 @@ class SheetMenu(private val activity: Activity, private val palette: Palette) {
                 val r = dp(32).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
+            isClickable = true
             padForSystemBars(top = false)
         }
-
         sheet.addView(header(title, icon))
         items.forEach { item ->
-            sheet.addView(row(item) {
-                dialog.dismiss()
-                item.onClick()
-            }, LinearLayout.LayoutParams(
+            sheet.addView(row(item), LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) })
         }
 
-        // The window covers the whole screen so the sheet can run under the navigation bar;
-        // its own bottom padding keeps the content clear of it. A tap outside the sheet closes it.
-        sheet.isClickable = true
-        val root = FrameLayout(activity).apply {
-            setOnClickListener { dialog.dismiss() }
+        val layer = FrameLayout(context).apply {
+            setBackgroundColor(Color.BLACK)
+            background.alpha = 0
+            isClickable = true
+            setOnClickListener { dismiss() }
             addView(sheet, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM,
             ))
         }
-        dialog.setContentView(root)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            setDimAmount(0.5f)
-            WindowCompat.setDecorFitsSystemWindows(this, false)
-            // A dialog window keeps a black navigation bar unless told otherwise; paint it like the
-            // sheet so the sheet's color runs unbroken behind the gesture handle.
-            @Suppress("DEPRECATION")
-            navigationBarColor = palette.sheet
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isNavigationBarContrastEnforced = false
+        this.layer = layer
+        this.sheet = sheet
+        host.addView(layer, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+
+        sheet.doOnLayout {
+            it.translationY = it.height.toFloat()
+            SpringAnimation(it, DynamicAnimation.TRANSLATION_Y, 0f).apply {
+                spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
+                spring.stiffness = RISE_STIFFNESS
+                start()
+            }
+            fadeDim(DIM_ALPHA, RISE_MS)
         }
-        dialog.show()
     }
 
-    private fun header(title: String, icon: Bitmap?) = LinearLayout(activity).apply {
+    fun dismiss() {
+        val layer = layer ?: return
+        val sheet = sheet ?: return
+        this.layer = null
+        this.sheet = null
+        fadeDim(0, FALL_MS, layer)
+        sheet.animate()
+            .translationY(sheet.height.toFloat())
+            .setDuration(FALL_MS)
+            .setInterpolator(AccelerateInterpolator(1.4f))
+            .withEndAction { host.removeView(layer) }
+    }
+
+    private fun fadeDim(target: Int, durationMs: Long, on: FrameLayout? = layer) {
+        val dim = on?.background ?: return
+        android.animation.ValueAnimator.ofInt(dim.alpha, target).apply {
+            duration = durationMs
+            addUpdateListener { dim.alpha = it.animatedValue as Int }
+            start()
+        }
+    }
+
+    private fun header(title: String, icon: Bitmap?) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(8), 0, dp(8), dp(8))
         if (icon != null) {
-            addView(ImageView(activity).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+            addView(ImageView(context).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
                 marginEnd = dp(16)
             })
         }
-        addView(TextView(activity).apply {
+        addView(TextView(context).apply {
             text = title
             textSize = 22f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.text)
             setSingleLine()
         })
     }
 
-    private fun row(item: Item, onTap: () -> Unit) = LinearLayout(activity).apply {
+    private fun row(item: Item) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(12), dp(12), dp(16), dp(12))
         background = GradientDrawable().apply {
             setColor(palette.raised(2))
             cornerRadius = dp(16).toFloat()
         }
-        setOnClickListener { onTap() }
+        setOnClickListener {
+            dismiss()
+            item.onClick()
+        }
 
         addView(badge(item.iconRes), LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) })
-        addView(TextView(activity).apply {
+        addView(TextView(context).apply {
             text = item.label
             textSize = 17f
             setTextColor(palette.text)
         })
     }
 
-    private fun badge(iconRes: Int): View = ImageView(activity).apply {
+    private fun badge(iconRes: Int): View = ImageView(context).apply {
         setImageResource(iconRes)
         setColorFilter(palette.onBadge)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -123,5 +158,12 @@ class SheetMenu(private val activity: Activity, private val palette: Palette) {
             shape = GradientDrawable.OVAL
             setColor(palette.badge)
         }
+    }
+
+    private companion object {
+        const val RISE_STIFFNESS = 600f
+        const val RISE_MS = 220L
+        const val FALL_MS = 180L
+        const val DIM_ALPHA = 128
     }
 }

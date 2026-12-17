@@ -26,4 +26,6 @@ fun View.padForSystemBars(
         )
         insets
     }
+    // A view added after the window was laid out has missed the first insets dispatch.
+    ViewCompat.requestApplyInsets(this)
 }
