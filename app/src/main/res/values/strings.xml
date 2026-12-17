@@ -54,4 +54,5 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="reset_appearance">Reset appearance</string>
+    <string name="reset_summary">Back to the default look</string>
 </resources>

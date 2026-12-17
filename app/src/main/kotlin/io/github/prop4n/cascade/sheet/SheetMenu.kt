@@ -20,6 +20,7 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import io.github.prop4n.cascade.theme.Palette
+import io.github.prop4n.cascade.ui.badgeView
 
 /**
  * A sheet that rises from the bottom with a title and a short list of actions.
@@ -150,23 +151,12 @@ class SheetMenu(private val host: FrameLayout, private val palette: Palette) {
             item.onClick()
         }
 
-        addView(badge(item.iconRes), LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) })
+        addView(badgeView(context, palette, item.iconRes), LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) })
         addView(TextView(context).apply {
             text = item.label
             textSize = 17f
             setTextColor(palette.text)
         })
-    }
-
-    private fun badge(iconRes: Int): View = ImageView(context).apply {
-        setImageResource(iconRes)
-        setColorFilter(palette.onBadge)
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
-        setPadding(dp(9), dp(9), dp(9), dp(9))
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(palette.badge)
-        }
     }
 
     private companion object {
