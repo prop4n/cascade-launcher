@@ -8,4 +8,8 @@ data class AppEntry(
     val label: String,
     val component: ComponentName,
     val user: UserHandle,
-)
+    val userSerial: Long,
+) {
+    /** Stable identifier across restarts, distinct per profile. */
+    val key: String = "$userSerial/${component.flattenToString()}"
+}

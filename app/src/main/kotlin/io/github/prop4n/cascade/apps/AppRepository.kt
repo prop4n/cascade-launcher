@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
+import io.github.prop4n.cascade.search.AppSearch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -59,6 +60,8 @@ class AppRepository(context: Context) {
         listeners += listener
     }
 
+    fun find(key: String): AppEntry? = apps.firstOrNull { it.key == key }
+
     fun launch(entry: AppEntry, sourceBounds: Rect? = null) {
         launcherApps.startMainActivity(entry.component, entry.user, sourceBounds, null)
     }
@@ -68,10 +71,15 @@ class AppRepository(context: Context) {
             val loaded = userManager.userProfiles
                 .flatMap { user ->
                     launcherApps.getActivityList(null, user).map { info ->
-                        AppEntry(info.label.toString(), info.componentName, user)
+                        AppEntry(
+                            info.label.toString(),
+                            info.componentName,
+                            user,
+                            userManager.getSerialNumberForUser(user),
+                        )
                     }
                 }
-                .sortedBy { it.label.lowercase() }
+                .sortedBy { AppSearch.normalize(it.label) }
             mainHandler.post {
                 apps = loaded
                 listeners.toList().forEach { it.onAppsChanged(loaded) }

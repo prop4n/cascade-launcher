@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Cascade</string>
+    <string name="search_hint">Search apps</string>
+    <string name="empty_hint">Swipe up for all apps. Long-press an app to pin it here.</string>
+    <string name="pin">Pin to home</string>
+    <string name="unpin">Unpin</string>
+    <string name="home_full">Home is full</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
 </resources>
