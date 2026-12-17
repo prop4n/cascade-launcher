@@ -33,4 +33,7 @@ enum class IconStyle {
 
     /** A single-color glyph on a tinted square, when the app provides one. */
     THEMED,
+
+    /** Every app wears the generic glyph of its category, on the same tinted square. */
+    CATEGORY,
 }

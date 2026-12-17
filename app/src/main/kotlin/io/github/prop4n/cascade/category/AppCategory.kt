@@ -1,0 +1,46 @@
+package io.github.prop4n.cascade.category
+
+/**
+ * The generic glyphs an app can wear instead of its own icon. [glyph] is the name of the
+ * drawable file (ic_cat_<glyph>), so adding a glyph is adding a file and an entry here.
+ */
+enum class AppCategory(val glyph: String) {
+    BANK("bank"),
+    WALLET("wallet"),
+    COIN("coin"),
+    SHOPPING("shopping"),
+    FOOD("food"),
+    MAPS("maps"),
+    TRANSPORT("transport"),
+    CAR("car"),
+    PLANE("plane"),
+    CHAT("chat"),
+    PEOPLE("people"),
+    PHONE("phone"),
+    MAIL("mail"),
+    CAMERA("camera"),
+    PHOTOS("photos"),
+    VIDEO("video"),
+    MUSIC("music"),
+    PODCAST("podcast"),
+    GAME("game"),
+    NEWS("news"),
+    BOOKS("books"),
+    LEARN("learn"),
+    NOTES("notes"),
+    CALENDAR("calendar"),
+    CLOCK("clock"),
+    WORK("work"),
+    HEALTH("health"),
+    SPORT("sport"),
+    HOME("home"),
+    WEATHER("weather"),
+    BROWSER("browser"),
+    CLOUD("cloud"),
+    FILES("files"),
+    SECURITY("security"),
+    TOOLS("tools"),
+    SETTINGS("settings"),
+    ASSISTANT("assistant"),
+    APP("app"),
+}

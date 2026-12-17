@@ -1,5 +1,6 @@
 package io.github.prop4n.cascade.settings
 
+import io.github.prop4n.cascade.category.IconChoice
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -55,6 +56,28 @@ class Settings(private val store: KeyValueStore) {
         if (key !in current) return
         saveFavorites(current - key)
     }
+
+    /** The icon the user picked for one app, or null to follow the global icon style. */
+    fun iconChoice(appKey: String): IconChoice? = iconChoices()[appKey]
+
+    fun setIconChoice(appKey: String, choice: IconChoice?) {
+        val current = iconChoices().toMutableMap()
+        if (choice == null) current.remove(appKey) else current[appKey] = choice
+        store.putString(KEY_ICON_CHOICES, current.entries.joinToString(SEPARATOR) { (key, value) ->
+            "$key$CHOICE_SEPARATOR${value.encode()}"
+        })
+        notifyChanged()
+    }
+
+    private fun iconChoices(): Map<String, IconChoice> =
+        store.getString(KEY_ICON_CHOICES)
+            ?.split(SEPARATOR)
+            ?.mapNotNull { line ->
+                val (key, encoded) = line.split(CHOICE_SEPARATOR, limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+                IconChoice.decode(encoded)?.let { key to it }
+            }
+            ?.toMap()
+            .orEmpty()
 
     fun resetAppearance() {
         appearanceKeys.forEach(store::remove)
@@ -142,6 +165,8 @@ class Settings(private val store: KeyValueStore) {
     companion object {
         const val MAX_FAVORITES = 8
         private const val KEY_FAVORITES = "favorites"
+        private const val KEY_ICON_CHOICES = "icon_choices"
+        private const val CHOICE_SEPARATOR = "\t"
         private const val SEPARATOR = "\n"
     }
 }

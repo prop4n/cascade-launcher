@@ -1,7 +1,10 @@
 package io.github.prop4n.cascade.settings
 
+import io.github.prop4n.cascade.category.AppCategory
+import io.github.prop4n.cascade.category.IconChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -175,5 +178,45 @@ class SettingsTest {
     fun unreadableBooleanFallsBackToDefault() {
         val store = FakeStore(mutableMapOf("show_clock" to "maybe"))
         assertTrue(Settings(store).showClock)
+    }
+
+    @Test
+    fun anAppFollowsTheGlobalStyleUntilItGetsAChoice() {
+        val settings = Settings(FakeStore())
+        assertNull(settings.iconChoice("0/a"))
+        settings.setIconChoice("0/a", IconChoice.Glyph(AppCategory.BANK))
+        assertEquals(IconChoice.Glyph(AppCategory.BANK), settings.iconChoice("0/a"))
+        assertNull(settings.iconChoice("0/b"))
+    }
+
+    @Test
+    fun iconChoicesSurviveAReloadAndCanBeCleared() {
+        val store = FakeStore()
+        Settings(store).apply {
+            setIconChoice("0/a", IconChoice.Own)
+            setIconChoice("0/b", IconChoice.Glyph(AppCategory.GAME))
+        }
+        val reloaded = Settings(store)
+        assertEquals(IconChoice.Own, reloaded.iconChoice("0/a"))
+        assertEquals(IconChoice.Glyph(AppCategory.GAME), reloaded.iconChoice("0/b"))
+        reloaded.setIconChoice("0/a", null)
+        assertNull(reloaded.iconChoice("0/a"))
+        assertEquals(IconChoice.Glyph(AppCategory.GAME), reloaded.iconChoice("0/b"))
+    }
+
+    @Test
+    fun corruptIconChoiceLinesAreIgnored() {
+        val store = FakeStore(mutableMapOf("icon_choices" to "garbage\n0/a\tglyph:NOPE\n0/b\town"))
+        val settings = Settings(store)
+        assertNull(settings.iconChoice("0/a"))
+        assertEquals(IconChoice.Own, settings.iconChoice("0/b"))
+    }
+
+    @Test
+    fun resettingAppearanceKeepsPerAppIconChoices() {
+        val settings = Settings(FakeStore())
+        settings.setIconChoice("0/a", IconChoice.Own)
+        settings.resetAppearance()
+        assertEquals(IconChoice.Own, settings.iconChoice("0/a"))
     }
 }
