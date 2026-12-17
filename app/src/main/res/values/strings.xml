@@ -31,7 +31,11 @@
     <string name="icons_none">None</string>
     <string name="icons_original">Original</string>
     <string name="icons_themed">Themed</string>
+    <string name="icons_category">Glyphs</string>
     <string name="icon_size">Icon size</string>
+    <string name="change_icon">Change icon</string>
+    <string name="icon_auto">Automatic</string>
+    <string name="icon_own">App\'s own icon</string>
 
     <string name="section_type">Type</string>
     <string name="font">Font</string>

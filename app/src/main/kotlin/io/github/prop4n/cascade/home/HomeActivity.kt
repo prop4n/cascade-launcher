@@ -12,6 +12,7 @@ import android.widget.Toast
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.AppEntry
 import io.github.prop4n.cascade.apps.AppRepository
+import io.github.prop4n.cascade.category.AppCategory
 import io.github.prop4n.cascade.drawer.DrawerMotion
 import io.github.prop4n.cascade.drawer.DrawerView
 import io.github.prop4n.cascade.icons.IconLoader
@@ -37,7 +38,7 @@ class HomeActivity : Activity() {
 
         repository = AppRepository(this)
         settings = Settings(SharedPrefsStore(this))
-        icons = IconLoader(this)
+        icons = IconLoader(this, settings::iconChoice)
 
         favorites = FavoritesView(this, icons, repository::launch) { entry, _ -> showAppMenu(entry) }
         drawer = DrawerView(
@@ -134,12 +135,24 @@ class HomeActivity : Activity() {
                 }
             }
         }
+        val change = SheetMenu.Item(R.drawable.ic_apps, getString(R.string.change_icon)) { showIconPicker(entry) }
         val info = SheetMenu.Item(R.drawable.ic_info, getString(R.string.app_info)) { repository.showAppInfo(entry) }
         openSheet(appearance).show(
             entry.label,
             icons.load(entry, appearance, sizeDp = MENU_ICON_DP),
-            listOf(pin, info),
+            listOf(pin, change, info),
         )
+    }
+
+    private fun showIconPicker(entry: AppEntry) {
+        val appearance = appearance()
+        val glyphs = AppCategory.entries.map { it to icons.glyph(it, appearance, SheetMenu.glyphTilePx(root)) }
+        openSheet(appearance).showIconPicker(
+            entry.label,
+            icons.load(entry, appearance, sizeDp = MENU_ICON_DP),
+            settings.iconChoice(entry.key),
+            glyphs,
+        ) { choice -> settings.setIconChoice(entry.key, choice) }
     }
 
     private fun showHomeMenu() {

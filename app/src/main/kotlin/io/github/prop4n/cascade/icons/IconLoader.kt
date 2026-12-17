@@ -3,6 +3,7 @@ package io.github.prop4n.cascade.icons
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -14,7 +15,11 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
+import androidx.core.content.ContextCompat
 import io.github.prop4n.cascade.apps.AppEntry
+import io.github.prop4n.cascade.category.AppCategory
+import io.github.prop4n.cascade.category.CategoryClassifier
+import io.github.prop4n.cascade.category.IconChoice
 import io.github.prop4n.cascade.settings.IconStyle
 import io.github.prop4n.cascade.theme.Appearance
 
@@ -22,26 +27,66 @@ import io.github.prop4n.cascade.theme.Appearance
  * Draws app icons into small bitmaps and keeps a bounded number of them.
  * Every style cuts icons to the same rounded square so a list reads as one set.
  */
-class IconLoader(context: Context) {
+class IconLoader(
+    context: Context,
+    /** The icon the user picked for an app key, if any. */
+    private val choiceFor: (String) -> IconChoice?,
+) {
 
-    private val launcherApps = context.getSystemService(LauncherApps::class.java)
-    private val density = context.resources.displayMetrics.density
+    private val context = context.applicationContext
+    private val launcherApps = this.context.getSystemService(LauncherApps::class.java)
+    private val density = this.context.resources.displayMetrics.density
     private val cache = LruCache<String, Bitmap>(CACHE_ENTRIES)
+    private val categories = HashMap<String, AppCategory>()
 
     /** Returns null when icons are turned off or the app can no longer be resolved. */
     fun load(entry: AppEntry, appearance: Appearance, sizeDp: Int = appearance.iconSizeDp): Bitmap? {
         if (appearance.iconStyle == IconStyle.NONE) return null
         val px = (sizeDp * density).toInt()
         val palette = appearance.palette
-        val key = "${entry.key}|${appearance.iconStyle}|$px|${palette.badge}"
+        val choice = choiceFor(entry.key)
+            ?: if (appearance.iconStyle == IconStyle.CATEGORY) IconChoice.Glyph(categoryOf(entry)) else null
+        val key = "${entry.key}|${appearance.iconStyle}|$px|${palette.badge}|${choice?.encode()}"
         cache.get(key)?.let { return it }
 
-        val info = launcherApps.resolveActivity(Intent().setComponent(entry.component), entry.user)
-            ?: return null
-        val drawable = info.getIcon(0) ?: return null
-        val bitmap = render(drawable, appearance, px)
+        val bitmap = when (choice) {
+            is IconChoice.Glyph -> glyph(choice.category, appearance, px)
+            else -> {
+                val info = launcherApps.resolveActivity(Intent().setComponent(entry.component), entry.user)
+                    ?: return null
+                val drawable = info.getIcon(0) ?: return null
+                val style = if (choice == IconChoice.Own) appearance.copy(iconStyle = IconStyle.ORIGINAL) else appearance
+                render(drawable, style, px)
+            }
+        }
         cache.put(key, bitmap)
         return bitmap
+    }
+
+    /** A category glyph on the tinted tile, also used to preview the choices in the picker. */
+    fun glyph(category: AppCategory, appearance: Appearance, px: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val radius = px * CORNER_RATIO
+        canvas.drawRoundRect(
+            0f, 0f, px.toFloat(), px.toFloat(), radius, radius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = appearance.palette.badge },
+        )
+        val glyph = ContextCompat.getDrawable(context, category.drawableRes())?.mutate() ?: return bitmap
+        glyph.setTint(appearance.palette.onBadge)
+        val inset = (px * GLYPH_INSET).toInt()
+        glyph.setBounds(inset, inset, px - inset, px - inset)
+        glyph.draw(canvas)
+        return bitmap
+    }
+
+    fun categoryOf(entry: AppEntry): AppCategory = categories.getOrPut(entry.key) {
+        val declared = try {
+            launcherApps.getApplicationInfo(entry.component.packageName, 0, entry.user).category
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+        CategoryClassifier.classify(entry.label, entry.component.packageName, declared)
     }
 
     private fun render(drawable: Drawable, appearance: Appearance, px: Int): Bitmap {
@@ -110,6 +155,9 @@ class IconLoader(context: Context) {
     private companion object {
         const val CACHE_ENTRIES = 48
         const val CORNER_RATIO = 0.30f
+
+        /** Share of the tile left empty around a glyph on each side. */
+        const val GLYPH_INSET = 0.19f
         const val MAX_CHANNEL = 255f
         const val LUMA_R = 0.213f
         const val LUMA_G = 0.715f

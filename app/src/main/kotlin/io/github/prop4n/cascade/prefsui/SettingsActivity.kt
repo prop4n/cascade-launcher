@@ -52,7 +52,7 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         settings = Settings(SharedPrefsStore(this))
         repository = AppRepository(this)
-        icons = IconLoader(this)
+        icons = IconLoader(this, settings::iconChoice)
 
         buildScreen()
 
@@ -267,6 +267,7 @@ class SettingsActivity : Activity() {
             R.string.icons_none to IconStyle.NONE,
             R.string.icons_original to IconStyle.ORIGINAL,
             R.string.icons_themed to IconStyle.THEMED,
+            R.string.icons_category to IconStyle.CATEGORY,
         ), settings.iconStyle) { settings.iconStyle = it },
         slider(R.string.icon_size, 32, 64, 2, settings.iconSizeDp, { "$it dp" }) { settings.iconSizeDp = it },
     )
@@ -351,6 +352,7 @@ class SettingsActivity : Activity() {
         IconStyle.NONE -> R.string.icons_none
         IconStyle.ORIGINAL -> R.string.icons_original
         IconStyle.THEMED -> R.string.icons_themed
+        IconStyle.CATEGORY -> R.string.icons_category
     })
 
     private fun themeName(v: ThemeMode) = getString(when (v) {
