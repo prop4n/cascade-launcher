@@ -12,6 +12,10 @@ class SettingsTest {
         override fun putString(key: String, value: String) {
             data[key] = value
         }
+
+        override fun remove(key: String) {
+            data.remove(key)
+        }
     }
 
     @Test
@@ -76,5 +80,100 @@ class SettingsTest {
         settings.addFavorite("0/a")
         settings.removeFavorite("0/missing")
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun appearanceDefaultsMatchTheDocumentedOnes() {
+        val settings = Settings(FakeStore())
+        assertEquals(FavoritesPosition.BOTTOM, settings.favoritesPosition)
+        assertEquals(TextAlignment.LEFT, settings.textAlignment)
+        assertEquals(FontFamily.SANS, settings.fontFamily)
+        assertEquals(TextCase.AS_IS, settings.textCase)
+        assertEquals(500, settings.fontWeight)
+        assertEquals(26, settings.favoritesTextSizeSp)
+        assertEquals(20, settings.drawerTextSizeSp)
+        assertEquals(64, settings.rowHeightDp)
+        assertEquals(IconStyle.THEMED, settings.iconStyle)
+        assertEquals(44, settings.iconSizeDp)
+        assertTrue(settings.showClock)
+        assertEquals(28, settings.sideMarginDp)
+    }
+
+    @Test
+    fun appearanceValuesSurviveARoundTrip() {
+        val store = FakeStore()
+        Settings(store).apply {
+            favoritesPosition = FavoritesPosition.TOP
+            textAlignment = TextAlignment.RIGHT
+            fontFamily = FontFamily.SERIF
+            textCase = TextCase.UPPER
+            fontWeight = 700
+            letterSpacingPercent = -3
+            favoritesTextSizeSp = 40
+        }
+        val reloaded = Settings(store)
+        assertEquals(FavoritesPosition.TOP, reloaded.favoritesPosition)
+        assertEquals(TextAlignment.RIGHT, reloaded.textAlignment)
+        assertEquals(FontFamily.SERIF, reloaded.fontFamily)
+        assertEquals(TextCase.UPPER, reloaded.textCase)
+        assertEquals(700, reloaded.fontWeight)
+        assertEquals(-3, reloaded.letterSpacingPercent)
+        assertEquals(40, reloaded.favoritesTextSizeSp)
+    }
+
+    @Test
+    fun outOfRangeValuesAreClampedWhenWritten() {
+        val settings = Settings(FakeStore())
+        settings.favoritesTextSizeSp = 500
+        settings.letterSpacingPercent = -90
+        assertEquals(48, settings.favoritesTextSizeSp)
+        assertEquals(-5, settings.letterSpacingPercent)
+    }
+
+    @Test
+    fun corruptOrOutOfRangeStoredIntsFallBackToDefaults() {
+        val store = FakeStore(mutableMapOf("favorites_text_size" to "huge", "row_height" to "9999"))
+        val settings = Settings(store)
+        assertEquals(26, settings.favoritesTextSizeSp)
+        assertEquals(64, settings.rowHeightDp)
+    }
+
+    @Test
+    fun resettingAppearanceKeepsPinnedApps() {
+        val settings = Settings(FakeStore())
+        settings.addFavorite("0/a")
+        settings.themeMode = ThemeMode.DARK
+        settings.fontWeight = 700
+        settings.resetAppearance()
+        assertEquals(ThemeMode.SYSTEM, settings.themeMode)
+        assertEquals(500, settings.fontWeight)
+        assertEquals(listOf("0/a"), settings.favorites)
+    }
+
+    @Test
+    fun textCaseTransformsLabels() {
+        assertEquals("Été", TextCase.AS_IS.apply("Été"))
+        assertEquals("été", TextCase.LOWER.apply("Été"))
+        assertEquals("ÉTÉ", TextCase.UPPER.apply("Été"))
+    }
+
+    @Test
+    fun clockAndIconSettingsSurviveARoundTrip() {
+        val store = FakeStore()
+        Settings(store).apply {
+            showClock = false
+            iconStyle = IconStyle.NONE
+            iconSizeDp = 56
+        }
+        val reloaded = Settings(store)
+        assertFalse(reloaded.showClock)
+        assertEquals(IconStyle.NONE, reloaded.iconStyle)
+        assertEquals(56, reloaded.iconSizeDp)
+    }
+
+    @Test
+    fun unreadableBooleanFallsBackToDefault() {
+        val store = FakeStore(mutableMapOf("show_clock" to "maybe"))
+        assertTrue(Settings(store).showClock)
     }
 }
