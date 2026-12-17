@@ -5,7 +5,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /** Pads this view by the system bars on top of the padding it already has. */
-fun View.padForSystemBars(includeKeyboard: Boolean = false) {
+fun View.padForSystemBars(
+    top: Boolean = true,
+    bottom: Boolean = true,
+    includeKeyboard: Boolean = false,
+) {
     val baseLeft = paddingLeft
     val baseTop = paddingTop
     val baseRight = paddingRight
@@ -16,9 +20,9 @@ fun View.padForSystemBars(includeKeyboard: Boolean = false) {
         val bars = insets.getInsets(types)
         view.setPadding(
             baseLeft + bars.left,
-            baseTop + bars.top,
+            baseTop + if (top) bars.top else 0,
             baseRight + bars.right,
-            baseBottom + bars.bottom,
+            baseBottom + if (bottom) bars.bottom else 0,
         )
         insets
     }

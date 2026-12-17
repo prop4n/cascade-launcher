@@ -4,43 +4,71 @@ import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.AppEntry
-import io.github.prop4n.cascade.theme.Palette
-import io.github.prop4n.cascade.theme.applyPalette
+import io.github.prop4n.cascade.icons.IconLoader
+import io.github.prop4n.cascade.settings.FavoritesPosition
+import io.github.prop4n.cascade.theme.Appearance
+import io.github.prop4n.cascade.theme.applyType
+import io.github.prop4n.cascade.theme.horizontalGravity
 
-/** The pinned apps, stacked at the bottom of the screen within thumb reach. */
+/**
+ * The home screen content: the clock and the pinned apps.
+ * The favorites sit at the top, middle or bottom; the clock stays on top, or leads the list
+ * when the favorites are at the top.
+ */
 class FavoritesView(
     context: Context,
+    private val icons: IconLoader,
     private val onClick: (AppEntry) -> Unit,
     private val onLongClick: (AppEntry, View) -> Unit,
-) : LinearLayout(context) {
+) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
+    private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val headerSlot = FrameLayout(context)
+    private val header = ClockHeader(context)
 
     init {
-        orientation = VERTICAL
-        gravity = Gravity.BOTTOM
-        setPadding((28 * density).toInt(), 0, (28 * density).toInt(), (24 * density).toInt())
+        addView(headerSlot, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        addView(column, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         padForSystemBars()
     }
 
-    fun submit(entries: List<AppEntry>, palette: Palette) {
-        removeAllViews()
+    fun submit(entries: List<AppEntry>, appearance: Appearance) {
+        val margin = (appearance.sideMarginDp * density).toInt()
+        val clockLeadsList = appearance.position == FavoritesPosition.TOP
+
+        (header.parent as? ViewGroup)?.removeView(header)
+        header.apply(appearance)
+        headerSlot.setPadding(margin, (16 * density).toInt(), margin, 0)
+        if (!clockLeadsList) headerSlot.addView(header)
+
+        column.layoutParams = (column.layoutParams as LayoutParams).apply {
+            gravity = when (appearance.position) {
+                FavoritesPosition.TOP -> Gravity.TOP
+                FavoritesPosition.CENTER -> Gravity.CENTER_VERTICAL
+                FavoritesPosition.BOTTOM -> Gravity.BOTTOM
+            }
+        }
+        column.setPadding(margin, (24 * density).toInt(), margin, (24 * density).toInt())
+        column.removeAllViews()
+        if (clockLeadsList) {
+            column.addView(header)
+            column.setPadding(margin, (16 * density).toInt(), margin, (24 * density).toInt())
+        }
+
         if (entries.isEmpty()) {
-            addView(row(palette).apply {
-                setText(R.string.empty_hint)
-                textSize = 16f
-                alpha = 0.7f
-            })
+            column.addView(hint(appearance))
             return
         }
+        val height = (appearance.rowHeightDp * density).toInt()
         entries.forEach { entry ->
-            addView(row(palette).apply {
-                text = entry.label
-                textSize = 30f
+            column.addView(AppRow(context).apply {
+                bind(entry.label, appearance, appearance.favoritesSizeSp, height, icons.load(entry, appearance))
                 setOnClickListener { onClick(entry) }
                 setOnLongClickListener {
                     onLongClick(entry, it)
@@ -50,11 +78,18 @@ class FavoritesView(
         }
     }
 
-    private fun row(palette: Palette) = TextView(context).apply {
-        layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        minHeight = (52 * density).toInt()
-        gravity = Gravity.CENTER_VERTICAL
-        setSingleLine()
-        applyPalette(palette)
+    private fun hint(appearance: Appearance) = TextView(context).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = (16 * density).toInt() }
+        setText(R.string.empty_hint)
+        gravity = appearance.alignment.horizontalGravity()
+        applyType(appearance, HINT_SIZE_SP)
+        alpha = 0.75f
+    }
+
+    private companion object {
+        const val HINT_SIZE_SP = 16
     }
 }

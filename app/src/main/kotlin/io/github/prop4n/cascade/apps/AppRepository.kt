@@ -66,6 +66,10 @@ class AppRepository(context: Context) {
         launcherApps.startMainActivity(entry.component, entry.user, sourceBounds, null)
     }
 
+    fun showAppInfo(entry: AppEntry) {
+        launcherApps.startAppDetailsActivity(entry.component, entry.user, null, null)
+    }
+
     private fun reload() {
         executor?.execute {
             val loaded = userManager.userProfiles

@@ -26,5 +26,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".prefsui.SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings_title" />
     </application>
 </manifest>

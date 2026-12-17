@@ -1,7 +1,6 @@
 package io.github.prop4n.cascade.home
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
@@ -10,22 +9,24 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.PopupMenu
 import android.widget.Toast
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.AppEntry
 import io.github.prop4n.cascade.apps.AppRepository
 import io.github.prop4n.cascade.drawer.DrawerView
+import io.github.prop4n.cascade.icons.IconLoader
+import io.github.prop4n.cascade.prefsui.SettingsActivity
 import io.github.prop4n.cascade.settings.Settings
 import io.github.prop4n.cascade.settings.SharedPrefsStore
-import io.github.prop4n.cascade.settings.ThemeMode
-import io.github.prop4n.cascade.theme.Palette
+import io.github.prop4n.cascade.sheet.SheetMenu
+import io.github.prop4n.cascade.theme.Appearance
 import kotlin.math.abs
 
 class HomeActivity : Activity() {
 
     private lateinit var repository: AppRepository
     private lateinit var settings: Settings
+    private lateinit var icons: IconLoader
     private lateinit var favorites: FavoritesView
     private lateinit var drawer: DrawerView
     private lateinit var gestures: GestureDetector
@@ -35,26 +36,24 @@ class HomeActivity : Activity() {
 
         repository = AppRepository(this)
         settings = Settings(SharedPrefsStore(this))
+        icons = IconLoader(this)
 
-        favorites = FavoritesView(this, repository::launch) { entry, anchor -> showMenu(entry, anchor) }
+        favorites = FavoritesView(this, icons, repository::launch) { entry, _ -> showAppMenu(entry) }
         drawer = DrawerView(
             this,
-            ::launchFromDrawer,
-            { entry, anchor -> showMenu(entry, anchor) },
-            { open -> favorites.visibility = if (open) View.INVISIBLE else View.VISIBLE },
+            onLaunch = ::launchFromDrawer,
+            onLongClick = { entry, _ -> showAppMenu(entry) },
+            onOpenChanged = { open -> favorites.visibility = if (open) View.INVISIBLE else View.VISIBLE },
+            onMenu = ::showHomeMenu,
+            icons = icons,
         )
 
         val root = FrameLayout(this).apply {
-            addView(favorites, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ))
-            addView(drawer, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ))
+            val fill = ViewGroup.LayoutParams.MATCH_PARENT
+            addView(favorites, FrameLayout.LayoutParams(fill, fill))
+            addView(drawer, FrameLayout.LayoutParams(fill, fill))
             setOnLongClickListener {
-                showThemeDialog()
+                showHomeMenu()
                 true
             }
         }
@@ -91,6 +90,11 @@ class HomeActivity : Activity() {
         return super.dispatchTouchEvent(event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        render()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         drawer.close()
@@ -106,16 +110,16 @@ class HomeActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun palette(): Palette {
+    private fun appearance(): Appearance {
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
-        return Palette.resolve(settings.themeMode, night)
+        return Appearance.from(settings, night)
     }
 
     private fun render() {
-        val palette = palette()
-        favorites.submit(settings.favorites.mapNotNull(repository::find), palette)
-        drawer.setPalette(palette)
+        val appearance = appearance()
+        favorites.submit(settings.favorites.mapNotNull(repository::find), appearance)
+        drawer.setAppearance(appearance)
     }
 
     private fun launchFromDrawer(entry: AppEntry) {
@@ -123,35 +127,34 @@ class HomeActivity : Activity() {
         drawer.close()
     }
 
-    private fun showMenu(entry: AppEntry, anchor: View) {
+    private fun showAppMenu(entry: AppEntry) {
+        val appearance = appearance()
         val pinned = entry.key in settings.favorites
-        PopupMenu(this, anchor).apply {
-            menu.add(if (pinned) R.string.unpin else R.string.pin)
-            setOnMenuItemClickListener {
-                when {
-                    pinned -> settings.removeFavorite(entry.key)
-                    !settings.addFavorite(entry.key) ->
-                        Toast.makeText(this@HomeActivity, R.string.home_full, Toast.LENGTH_SHORT).show()
+        val pin = if (pinned) {
+            SheetMenu.Item(R.drawable.ic_star_off, getString(R.string.unpin)) { settings.removeFavorite(entry.key) }
+        } else {
+            SheetMenu.Item(R.drawable.ic_star, getString(R.string.pin)) {
+                if (!settings.addFavorite(entry.key)) {
+                    Toast.makeText(this, R.string.home_full, Toast.LENGTH_SHORT).show()
                 }
-                true
             }
-            show()
         }
+        val info = SheetMenu.Item(R.drawable.ic_info, getString(R.string.app_info)) { repository.showAppInfo(entry) }
+        SheetMenu(this, appearance.palette).show(
+            entry.label,
+            icons.load(entry, appearance, sizeDp = MENU_ICON_DP),
+            listOf(pin, info),
+        )
     }
 
-    private fun showThemeDialog() {
-        val modes = ThemeMode.entries
-        val labels = arrayOf(
-            getString(R.string.theme_system),
-            getString(R.string.theme_light),
-            getString(R.string.theme_dark),
-        )
-        AlertDialog.Builder(this)
-            .setTitle(R.string.theme_title)
-            .setSingleChoiceItems(labels, modes.indexOf(settings.themeMode)) { dialog, which ->
-                settings.themeMode = modes[which]
-                dialog.dismiss()
-            }
-            .show()
+    private fun showHomeMenu() {
+        val settingsItem = SheetMenu.Item(R.drawable.ic_settings, getString(R.string.menu_settings)) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        SheetMenu(this, appearance().palette).show(getString(R.string.app_name), null, listOf(settingsItem))
+    }
+
+    private companion object {
+        const val MENU_ICON_DP = 40
     }
 }
