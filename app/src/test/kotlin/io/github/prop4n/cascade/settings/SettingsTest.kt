@@ -219,4 +219,29 @@ class SettingsTest {
         settings.resetAppearance()
         assertEquals(IconChoice.Own, settings.iconChoice("0/a"))
     }
+
+    @Test
+    fun paletteAndTileDefaultsAreTheOriginalLook() {
+        val settings = Settings(FakeStore())
+        assertEquals(ThemePalette.MIST, settings.themePalette)
+        assertEquals(TileStyle.FILLED, settings.tileStyle)
+        assertEquals(TileShape.ROUNDED, settings.tileShape)
+    }
+
+    @Test
+    fun paletteAndTileChoicesSurviveAReloadAndAreResetWithTheAppearance() {
+        val store = FakeStore()
+        Settings(store).apply {
+            themePalette = ThemePalette.DUSK
+            tileStyle = TileStyle.OUTLINE
+            tileShape = TileShape.CIRCLE
+        }
+        val reloaded = Settings(store)
+        assertEquals(ThemePalette.DUSK, reloaded.themePalette)
+        assertEquals(TileStyle.OUTLINE, reloaded.tileStyle)
+        assertEquals(TileShape.CIRCLE, reloaded.tileShape)
+        reloaded.resetAppearance()
+        assertEquals(ThemePalette.MIST, reloaded.themePalette)
+        assertEquals(TileShape.ROUNDED, reloaded.tileShape)
+    }
 }

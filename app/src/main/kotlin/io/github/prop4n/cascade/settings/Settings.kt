@@ -20,6 +20,9 @@ class Settings(private val store: KeyValueStore) {
     private val appearanceKeys = mutableListOf<String>()
 
     var themeMode by enumPref("theme", ThemeMode.SYSTEM)
+    var themePalette by enumPref("theme_palette", ThemePalette.MIST)
+    var tileStyle by enumPref("tile_style", TileStyle.FILLED)
+    var tileShape by enumPref("tile_shape", TileShape.ROUNDED)
     var favoritesPosition by enumPref("favorites_position", FavoritesPosition.BOTTOM)
     var textAlignment by enumPref("text_alignment", TextAlignment.LEFT)
     var fontFamily by enumPref("font_family", FontFamily.SANS)

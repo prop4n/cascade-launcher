@@ -8,6 +8,8 @@ import io.github.prop4n.cascade.settings.IconStyle
 import io.github.prop4n.cascade.settings.Settings
 import io.github.prop4n.cascade.settings.TextAlignment
 import io.github.prop4n.cascade.settings.TextCase
+import io.github.prop4n.cascade.settings.TileShape
+import io.github.prop4n.cascade.settings.TileStyle
 
 /** Everything a view needs to draw itself, resolved once from [Settings]. */
 data class Appearance(
@@ -24,10 +26,12 @@ data class Appearance(
     val iconStyle: IconStyle,
     val iconSizeDp: Int,
     val showClock: Boolean,
+    val tileStyle: TileStyle,
+    val tileShape: TileShape,
 ) {
     companion object {
-        fun from(settings: Settings, systemIsNight: Boolean) = Appearance(
-            palette = Palette.resolve(settings.themeMode, systemIsNight),
+        fun from(settings: Settings, systemIsNight: Boolean, seed: WallpaperSeed? = null) = Appearance(
+            palette = Palette.resolve(settings.themeMode, systemIsNight, settings.themePalette, seed),
             typeface = typeface(settings.fontFamily, settings.fontWeight),
             letterSpacingEm = settings.letterSpacingPercent / 100f,
             textCase = settings.textCase,
@@ -40,6 +44,8 @@ data class Appearance(
             iconStyle = settings.iconStyle,
             iconSizeDp = settings.iconSizeDp,
             showClock = settings.showClock,
+            tileStyle = settings.tileStyle,
+            tileShape = settings.tileShape,
         )
 
         private fun typeface(family: FontFamily, weight: Int): Typeface {
