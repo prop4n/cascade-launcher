@@ -27,7 +27,8 @@ class AppListAdapter(
 
     sealed interface Item {
         data class Heading(val letter: Char) : Item
-        data class Entry(val app: App) : Item
+        /** [highlighted] marks the row that Enter would open in search. */
+        data class Entry(val app: App, val highlighted: Boolean = false) : Item
         data class Hint(val text: String) : Item
     }
 
@@ -75,7 +76,7 @@ class AppListAdapter(
         when (val item = items[position]) {
             is Item.Heading -> (holder.itemView as TextView).text = item.letter.toString()
             is Item.Hint -> (holder.itemView as TextView).text = item.text
-            is Item.Entry -> (holder.itemView as EntryRow).bind(item.app)
+            is Item.Entry -> (holder.itemView as EntryRow).bind(item.app, item.highlighted)
         }
     }
 
@@ -95,14 +96,16 @@ class AppListAdapter(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = context.dp(ROW_DP)
-            val radius = context.dp(18).toFloat()
-            val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Ink.TEXT) }
-            background = RippleDrawable(ColorStateList.valueOf(Ink.PRESSED), null, mask)
             addView(icon, LayoutParams(iconSize, iconSize).apply { marginEnd = context.dp(18) })
             addView(label, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
 
-        fun bind(app: App) {
+        fun bind(app: App, highlighted: Boolean) {
+            val radius = context.dp(18).toFloat()
+            val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Ink.TEXT) }
+            val fill = if (highlighted) GradientDrawable().apply { cornerRadius = radius; setColor(Ink.HIGHLIGHT) } else null
+            background = RippleDrawable(ColorStateList.valueOf(Ink.PRESSED), fill, mask)
+            setPadding(if (highlighted) context.dp(8) else 0, 0, 0, 0)
             label.text = app.label
             icon.setImageBitmap(icons.get(app, iconSize))
             setOnClickListener { onOpen(app, this) }

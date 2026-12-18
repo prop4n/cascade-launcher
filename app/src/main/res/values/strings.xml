@@ -6,5 +6,8 @@
     <string name="action_unpin">Unpin</string>
     <string name="action_info">App info</string>
     <string name="action_uninstall">Uninstall</string>
+    <string name="search_hint">Search apps</string>
+    <string name="search_empty">Type a name to find an app</string>
+    <string name="search_none">No app matches “%1$s”</string>
     <string name="home_full">Your home screen is full</string>
 </resources>

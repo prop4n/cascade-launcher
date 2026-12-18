@@ -16,6 +16,8 @@ object Ink {
     const val SHEET = 0xFF1C1C1E.toInt()
     const val PRESSED = 0x1FFFFFFF
     const val SCRIM = 0x73000000
+    const val SEARCH_SCRIM = 0xC2000000.toInt()
+    const val HIGHLIGHT = 0x1AFFFFFF
 }
 
 object Type {

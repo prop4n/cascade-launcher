@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import android.text.format.DateFormat
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -26,6 +25,7 @@ import io.github.prop4n.cascade.apps.IconCache
 import io.github.prop4n.cascade.apps.Pins
 import io.github.prop4n.cascade.core.PreferenceStore
 import io.github.prop4n.cascade.index.Sections
+import io.github.prop4n.cascade.search.SearchLayer
 import io.github.prop4n.cascade.ui.Ink
 import io.github.prop4n.cascade.ui.Type
 import io.github.prop4n.cascade.ui.dp
@@ -33,6 +33,7 @@ import io.github.prop4n.cascade.ui.onSystemBars
 import io.github.prop4n.cascade.ui.onWallpaper
 import io.github.prop4n.cascade.wave.WaveIndexView
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * The whole launcher is this one screen: the clock, the pinned apps near the thumb, and the
@@ -54,10 +55,17 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var clock: LinearLayout
     private lateinit var wave: WaveIndexView
     private lateinit var sheet: ActionSheet
+    private lateinit var search: SearchLayer
+    private lateinit var root: FrameLayout
 
     private var sections: Map<Char, List<App>> = emptyMap()
     private var mode: Mode = Mode.Pinned
     private var bars: Insets = Insets.NONE
+
+    // The pull-down that opens search.
+    private var downX = 0f
+    private var downY = 0f
+    private var mayPull = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,12 +83,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(FADE_EDGE_DP))
             overScrollMode = View.OVER_SCROLL_NEVER
-            addOnItemTouchListener(EmptyTapListener())
+            onEmptyTap(::showPinned)
         }
         clock = clockBlock()
         wave = WaveIndexView(this).also { it.listener = this }
 
-        val root = FrameLayout(this).apply {
+        root = FrameLayout(this).apply {
             addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(clock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
             addView(wave, FrameLayout.LayoutParams(dp(WAVE_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
@@ -92,9 +100,11 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             wave.setBottomInset(insets.bottom)
         }
         setContentView(root)
+        search = SearchLayer(root, icons, ::open, ::hold, ::stepBack)
         sheet = ActionSheet(root)
 
         catalog.start { apps ->
+            search.apps = apps
             sections = Sections.group(apps) { it.label }
             wave.setLetters(sections.keys.toList())
             render()
@@ -110,6 +120,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         super.onStop()
         // Coming back to the launcher always starts from the pinned apps.
         sheet.dismiss()
+        search.close(animated = false)
         if (mode != Mode.Pinned) {
             mode = Mode.Pinned
             render()
@@ -119,12 +130,48 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sheet.dismiss()
+        search.close()
         showPinned()
     }
 
     @Deprecated("The launcher has nowhere to go back to; back steps out of a letter or a sheet.")
     override fun onBackPressed() {
-        if (sheet.isShowing) sheet.dismiss() else showPinned()
+        when {
+            sheet.isShowing -> sheet.dismiss()
+            search.isOpen -> search.close()
+            else -> showPinned()
+        }
+    }
+
+    /**
+     * A downward pull anywhere but on the wave opens search. The list keeps the gesture while
+     * it still has something to scroll back up to.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (search.isOpen || sheet.isShowing) return super.dispatchTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                mayPull = event.x < root.width - dp(WAVE_RAIL_DP)
+            }
+            MotionEvent.ACTION_MOVE -> if (mayPull) {
+                val dy = event.y - downY
+                val dx = event.x - downX
+                when {
+                    dy > dp(PULL_DP) && dy > 2 * abs(dx) && !list.canScrollVertically(-1) -> {
+                        mayPull = false
+                        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        search.open()
+                        return true
+                    }
+                    dy < -dp(PULL_DP) || abs(dx) > dp(PULL_DP) -> mayPull = false
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onScrub(letter: Char) {
@@ -158,6 +205,15 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun fitList() {
         val top = bars.top + dp(if (mode == Mode.Pinned) LIST_TOP_DP else LETTER_TOP_DP)
         list.setPadding(dp(SIDE_DP - 8), top, dp(LIST_END_DP), bars.bottom + dp(20))
+    }
+
+    /** While search is open the home screen fades out entirely, so nothing shows through it. */
+    private fun stepBack(searching: Boolean) {
+        val homeAlpha = if (searching) 0f else 1f
+        list.animate().alpha(homeAlpha).setDuration(CLOCK_FADE_MS).start()
+        wave.animate().alpha(homeAlpha).setDuration(CLOCK_FADE_MS).start()
+        val clockAlpha = if (searching || mode != Mode.Pinned) 0f else 1f
+        clock.animate().alpha(clockAlpha).setDuration(CLOCK_FADE_MS).start()
     }
 
     private fun showPinned() {
@@ -217,21 +273,6 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         })
     }
 
-    /** A tap on the list's empty space steps out of a letter, like a tap on the wallpaper. */
-    private inner class EmptyTapListener : RecyclerView.SimpleOnItemTouchListener() {
-        private val taps = GestureDetector(this@HomeActivity, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (list.findChildViewUnder(e.x, e.y) == null) showPinned()
-                return false
-            }
-        })
-
-        override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
-            taps.onTouchEvent(e)
-            return false
-        }
-    }
-
     private fun View.boundsOnScreen(): Rect {
         val location = IntArray(2).also(::getLocationOnScreen)
         return Rect(location[0], location[1], location[0] + width, location[1] + height)
@@ -246,6 +287,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val WAVE_WIDTH_DP = 150
         const val LETTER_TOP_DP = 20
         const val FADE_EDGE_DP = 56
+        const val WAVE_RAIL_DP = 40
+        const val PULL_DP = 56
         const val CLOCK_FADE_MS = 180L
         const val FADE_OUT_MS = 90L
         const val FADE_IN_MS = 170L
