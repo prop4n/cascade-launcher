@@ -131,4 +131,11 @@
     <string name="icon_pack_none">Cascade icons</string>
     <string name="icon_pack_find">Find icon packs</string>
     <string name="icon_pack_fallback">Apps the pack does not cover use the style below.</string>
+    <string name="action_add_widget">Add widget</string>
+    <string name="widgets_title">Widgets</string>
+    <string name="widgets_none">No app on this phone offers widgets</string>
+    <string name="widgets_size">%1$d × %2$d</string>
+    <string name="widget_taller">Taller</string>
+    <string name="widget_shorter">Shorter</string>
+    <string name="widget_remove">Remove widget</string>
 </resources>

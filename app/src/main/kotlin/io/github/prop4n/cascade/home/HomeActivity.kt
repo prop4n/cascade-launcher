@@ -98,6 +98,14 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var root: FrameLayout
     private lateinit var sheet: ActionSheet
     private lateinit var quick: QuickPanel
+    private lateinit var widgetHost: io.github.prop4n.cascade.widgets.HomeWidgetHost
+    private lateinit var widgetSlots: io.github.prop4n.cascade.widgets.WidgetSlots
+    private lateinit var widgetPicker: io.github.prop4n.cascade.widgets.WidgetPicker
+    private val widgetManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
+    private val widgetViews = mutableMapOf<Int, io.github.prop4n.cascade.widgets.HeldWidgetView>()
+
+    /** A widget being added, waiting for the user to allow or configure it. */
+    private var pendingWidget: Pair<Int, android.appwidget.AppWidgetProviderInfo>? = null
     private lateinit var shortcuts: Shortcuts
     private lateinit var media: MediaWatcher
 
@@ -140,6 +148,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         Type.load(this)
         catalog = AppCatalog(this)
         pins = Pins(PreferenceStore(this, "home"))
+        widgetSlots = io.github.prop4n.cascade.widgets.WidgetSlots(PreferenceStore(this, "home"))
+        widgetHost = io.github.prop4n.cascade.widgets.HomeWidgetHost(applicationContext)
         prefs = Prefs(PreferenceStore(this, "prefs"))
         icons = IconCache(this)
         shortcuts = Shortcuts(this)
@@ -147,6 +157,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         media = MediaWatcher(this, dp(MEDIA_ART_DP), ::onMediaChanged)
         adapter = AppListAdapter(icons, ::open, ::hold)
         adapter.subtitle = ::notificationLine
+        adapter.widgetView = ::widgetView
+        adapter.onWidgetSized = ::sizeWidget
         adapter.playerControls = object : PlayerRow.Controls {
             override fun previous() { media.previous() }
             override fun playPause() { media.playPause() }
@@ -201,6 +213,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         search = SearchLayer(root, icons, ::open, ::hold, ::stepBack)
         sheet = ActionSheet(root)
         quick = QuickPanel(root)
+        widgetPicker = io.github.prop4n.cascade.widgets.WidgetPicker(root)
         settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs, ::requestCalendar)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -221,6 +234,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         catalog.stop()
         icons.close()
         shortcuts.close()
+        widgetPicker.close()
         calendar.close()
         super.onDestroy()
     }
@@ -266,6 +280,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     override fun onStop() {
         super.onStop()
+        widgetHost.stopListening()
+        widgetPicker.dismiss()
         // Coming back to the launcher always starts from the pinned apps.
         sheet.dismiss()
         search.close(animated = false)
@@ -290,6 +306,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         when {
             sheet.isShowing -> sheet.dismiss()
             quick.isShowing -> quick.dismiss()
+            widgetPicker.isShowing -> widgetPicker.dismiss()
             reordering -> stopReordering()
             settings.isOpen -> if (!settings.back()) settings.close()
             search.isOpen -> search.close()
@@ -302,7 +319,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
      * gesture while it still has something to scroll in that direction.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (search.isOpen || sheet.isShowing || quick.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
+        if (search.isOpen || sheet.isShowing || quick.isShowing || widgetPicker.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -368,11 +385,15 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     /** The rows to show now: the favorites with the player, or the apps of a letter. */
     private fun currentItems(): List<AppListAdapter.Item> = when (val current = mode) {
         Mode.Pinned -> {
+            // Widgets sit above the favorites; while reordering, only the pins remain.
+            val widgets = if (reordering) emptyList() else widgetSlots.slots
+                .filter { widgetManager.getAppWidgetInfo(it.id) != null }
+                .map { AppListAdapter.Item.Widget(it.id, it.heightDp) }
             val pinned = pins.keys.mapNotNull(catalog::find)
             // Reordering moves the pins themselves, so the player steps aside meanwhile.
             val player = if (reordering) null else playingApp()
             val shown = PlayerLayout.compose(pinned, player, prefs.playerPosition)
-            if (shown.isEmpty()) {
+            widgets + if (shown.isEmpty()) {
                 listOf(AppListAdapter.Item.Hint(getString(R.string.hint_empty)))
             } else {
                 shown.map {
@@ -479,6 +500,111 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         ellipsize = android.text.TextUtils.TruncateAt.END
         setPadding(dp(2), dp(GLANCE_GAP_DP), 0, 0)
         visibility = View.GONE
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgetHost.startListening()
+    }
+
+    private fun widgetView(id: Int): View? {
+        widgetViews[id]?.let { return it }
+        val info = widgetManager.getAppWidgetInfo(id) ?: return null
+        val view = widgetHost.createView(applicationContext, id, info) as io.github.prop4n.cascade.widgets.HeldWidgetView
+        view.onHold = { holdWidget(id) }
+        widgetViews[id] = view
+        return view
+    }
+
+    /** Tells a widget the room it has, in dp, so it can lay itself out for it. */
+    private fun sizeWidget(id: Int, widthPx: Int, heightPx: Int) {
+        val view = widgetViews[id] ?: return
+        val density = resources.displayMetrics.density
+        val width = widthPx / density
+        val height = heightPx / density
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            view.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(width, height)))
+        } else {
+            @Suppress("DEPRECATION")
+            view.updateAppWidgetSize(null, width.toInt(), height.toInt(), width.toInt(), height.toInt())
+        }
+    }
+
+    /**
+     * Adds a widget picked from the list. Android may first ask the user to allow it, then the
+     * widget may open its own setup; it lands on the home screen only once both are done.
+     */
+    private fun addWidget(info: android.appwidget.AppWidgetProviderInfo) {
+        val id = widgetHost.allocateAppWidgetId()
+        pendingWidget = id to info
+        if (widgetManager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) {
+            configureWidget(id, info)
+        } else {
+            val bind = Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+            startActivityForResult(bind, WIDGET_BIND_REQUEST)
+        }
+    }
+
+    private fun configureWidget(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        if (info.configure == null) {
+            placeWidget(id, info)
+            return
+        }
+        try {
+            widgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, WIDGET_CONFIGURE_REQUEST, null)
+        } catch (_: RuntimeException) {
+            // The setup screen could not open; the widget still works with its defaults.
+            placeWidget(id, info)
+        }
+    }
+
+    private fun placeWidget(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        pendingWidget = null
+        widgetSlots.add(id, (info.minHeight / resources.displayMetrics.density).toInt() + WIDGET_PADDING_DP)
+        if (mode != Mode.Pinned) mode = Mode.Pinned
+        render()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val (id, info) = pendingWidget ?: return
+        when (requestCode) {
+            WIDGET_BIND_REQUEST ->
+                if (resultCode == RESULT_OK) configureWidget(id, info) else dropWidget(id)
+            WIDGET_CONFIGURE_REQUEST ->
+                if (resultCode == RESULT_OK) placeWidget(id, info) else dropWidget(id)
+        }
+    }
+
+    private fun dropWidget(id: Int) {
+        pendingWidget = null
+        widgetHost.deleteAppWidgetId(id)
+    }
+
+    private fun holdWidget(id: Int) {
+        if (reordering || settings.isOpen) return
+        val info = widgetManager.getAppWidgetInfo(id)
+        val label = info?.loadLabel(packageManager) ?: getString(R.string.action_add_widget)
+        sheet.show(label, null, listOf(
+            ActionSheet.Action(R.drawable.ic_taller, getString(R.string.widget_taller)) {
+                widgetSlots.resize(id, io.github.prop4n.cascade.widgets.WidgetSlots.STEP_DP)
+                render()
+            },
+            ActionSheet.Action(R.drawable.ic_shorter, getString(R.string.widget_shorter)) {
+                widgetSlots.resize(id, -io.github.prop4n.cascade.widgets.WidgetSlots.STEP_DP)
+                render()
+            },
+            ActionSheet.Action(R.drawable.ic_uninstall, getString(R.string.widget_remove)) {
+                widgetSlots.remove(id)
+                widgetViews.remove(id)
+                widgetHost.deleteAppWidgetId(id)
+                render()
+            },
+        ), look().palette)
     }
 
     /** Opens a system screen from the clock, if this phone has one for it. */
@@ -697,6 +823,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun showHomeMenu() {
         if (mode != Mode.Pinned || settings.isOpen || reordering) return
         sheet.show(getString(R.string.app_name), null, listOf(
+            ActionSheet.Action(R.drawable.ic_widgets, getString(R.string.action_add_widget)) {
+                widgetPicker.show(look().palette, ::addWidget)
+            },
             ActionSheet.Action(R.drawable.ic_tune, getString(R.string.action_settings)) { settings.open() },
             ActionSheet.Action(R.drawable.ic_wallpaper, getString(R.string.action_wallpaper)) {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), getString(R.string.action_wallpaper)))
@@ -836,6 +965,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val GLANCE_SP = 15f
         const val GLANCE_GAP_DP = 3
         const val CALENDAR_REQUEST = 7
+        const val WIDGET_BIND_REQUEST = 8
+        const val WIDGET_CONFIGURE_REQUEST = 9
+        const val WIDGET_PADDING_DP = 16
         const val DAY_MS = 24 * 60 * 60_000L
         const val DATE_TRACKING = 0.01f
         const val ARRIVE_MS = 320L
