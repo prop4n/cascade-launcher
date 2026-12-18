@@ -7,6 +7,7 @@ import android.os.Build
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
@@ -118,7 +119,7 @@ class SearchLayer(
 
     private val scrim = ColorDrawable(Ink.SEARCH_SCRIM).apply { alpha = 0 }
 
-    private val layer = FrameLayout(context).apply {
+    private val layer = PullDownFrame(context, canStart = { !results.canScrollVertically(-1) }, onPull = ::pull, onRelease = ::release).apply {
         background = scrim
         visibility = View.GONE
         isClickable = true
@@ -189,8 +190,27 @@ class SearchLayer(
             return
         }
         android.animation.ObjectAnimator.ofInt(scrim, "alpha", scrim.alpha, 0).setDuration(CLOSE_MS).start()
-        content.animate().alpha(0f).translationY(context.dp(RISE_DP).toFloat()).setDuration(CLOSE_MS)
+        val endY = maxOf(content.translationY + context.dp(RISE_DP), context.dp(RISE_DP).toFloat())
+        content.animate().alpha(0f).translationY(endY).setDuration(CLOSE_MS)
             .withEndAction(finish).start()
+    }
+
+    /** The search follows a downward pull and fades as it goes. */
+    private fun pull(distance: Float) {
+        content.translationY = distance
+        scrim.alpha = (255 * (1f - distance / (layer.height * FADE_DISTANCE))).toInt().coerceIn(0, 255)
+    }
+
+    /** Far or fast enough closes it; otherwise it settles back into place. */
+    private fun release(distance: Float, velocity: Float) {
+        val far = distance > context.dp(CLOSE_DISTANCE_DP)
+        val fast = velocity > ViewConfiguration.get(context).scaledMinimumFlingVelocity * FLING_FACTOR
+        if (far || fast) {
+            close()
+        } else {
+            content.animate().translationY(0f).setDuration(SETTLE_MS).setInterpolator(DecelerateInterpolator(2f)).start()
+            android.animation.ObjectAnimator.ofInt(scrim, "alpha", scrim.alpha, 255).setDuration(SETTLE_MS).start()
+        }
     }
 
     private fun fit(insets: WindowInsetsCompat) {
@@ -218,5 +238,10 @@ class SearchLayer(
         const val OPEN_MS = 220L
         const val CLOSE_MS = 150L
         const val RISE_DP = 24
+        const val SETTLE_MS = 200L
+        const val CLOSE_DISTANCE_DP = 120
+        const val FLING_FACTOR = 6
+        /** The scrim is gone once the pull covers this share of the screen. */
+        const val FADE_DISTANCE = 0.6f
     }
 }
