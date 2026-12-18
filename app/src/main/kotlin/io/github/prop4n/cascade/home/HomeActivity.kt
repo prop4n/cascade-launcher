@@ -29,6 +29,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.App
+import io.github.prop4n.cascade.clock.ClockFace
 import io.github.prop4n.cascade.apps.AppCatalog
 import io.github.prop4n.cascade.apps.IconCache
 import io.github.prop4n.cascade.apps.Pins
@@ -77,7 +78,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var adapter: AppListAdapter
     private lateinit var list: RecyclerView
     private lateinit var clock: LinearLayout
-    private lateinit var clockTime: TextClock
+    private lateinit var clockTime: ClockFace
     private lateinit var clockDate: TextClock
     private lateinit var wave: WaveIndexView
     private lateinit var stage: FrameLayout
@@ -152,6 +153,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         dragHelper = ItemTouchHelper(ReorderCallback()).also { it.attachToRecyclerView(list) }
         adapter.onStartDrag = { dragHelper.startDrag(it) }
         clock = clockBlock()
+        clock.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) clock.post { fitList() }
+        }
         wave = WaveIndexView(this).also { it.listener = this }
 
         stage = FrameLayout(this).apply {
@@ -313,7 +317,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         clock.setPadding(dp(prefs.sideMarginDp), bars.top + dp(CLOCK_TOP_DP + prefs.topSpaceDp), dp(prefs.sideMarginDp), 0)
         wave.ink = look.ink
         wave.haptics = prefs.waveHaptics
-        clockTime.onWallpaper(look.ink)
+        clockTime.configure(prefs.clockStyle, prefs.clockLayout, prefs.clockSize, prefs.clockWeight(prefs.clockStyle), look.ink)
         clockDate.onWallpaper(look.ink, muted = true)
         clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
         clockDate.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
@@ -322,27 +326,30 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         render()
     }
 
-    private fun render() {
-        val items = when (val current = mode) {
-            Mode.Pinned -> {
-                val pinned = pins.keys.mapNotNull(catalog::find)
-                // Reordering moves the pins themselves, so the player steps aside meanwhile.
-                val player = if (reordering) null else playingApp()
-                val shown = PlayerLayout.compose(pinned, player, prefs.playerPosition)
-                if (shown.isEmpty()) {
-                    listOf(AppListAdapter.Item.Hint(getString(R.string.hint_empty)))
-                } else {
-                    shown.map {
-                        when (it) {
-                            is Slot.AppSlot -> AppListAdapter.Item.Entry(it.app)
-                            is Slot.PlayerSlot -> AppListAdapter.Item.Player(it.app)
-                        }
+    /** The rows to show now: the favorites with the player, or the apps of a letter. */
+    private fun currentItems(): List<AppListAdapter.Item> = when (val current = mode) {
+        Mode.Pinned -> {
+            val pinned = pins.keys.mapNotNull(catalog::find)
+            // Reordering moves the pins themselves, so the player steps aside meanwhile.
+            val player = if (reordering) null else playingApp()
+            val shown = PlayerLayout.compose(pinned, player, prefs.playerPosition)
+            if (shown.isEmpty()) {
+                listOf(AppListAdapter.Item.Hint(getString(R.string.hint_empty)))
+            } else {
+                shown.map {
+                    when (it) {
+                        is Slot.AppSlot -> AppListAdapter.Item.Entry(it.app)
+                        is Slot.PlayerSlot -> AppListAdapter.Item.Player(it.app)
                     }
                 }
             }
-            is Mode.Letter -> listOf(AppListAdapter.Item.Heading(current.letter)) +
-                sections[current.letter].orEmpty().map { AppListAdapter.Item.Entry(it) }
         }
+        is Mode.Letter -> listOf(AppListAdapter.Item.Heading(current.letter)) +
+            sections[current.letter].orEmpty().map { AppListAdapter.Item.Entry(it) }
+    }
+
+    private fun render() {
+        val items = currentItems()
         fitList()
         adapter.submit(items)
         val anchoredLow = mode == Mode.Pinned && prefs.favoritesPosition == FavoritesPosition.BOTTOM
@@ -368,7 +375,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                 FavoritesPosition.MIDDLE -> Gravity.CENTER_VERTICAL
                 FavoritesPosition.BOTTOM -> Gravity.BOTTOM
             }
-            params.topMargin = bars.top + dp(prefs.topSpaceDp + if (clockShown) LIST_TOP_DP else LIST_TOP_BARE_DP)
+            // The favorites start under the clock, however big it is set.
+            params.topMargin = when {
+                !clockShown -> bars.top + dp(prefs.topSpaceDp + LIST_TOP_BARE_DP)
+                clock.height > 0 -> clock.height + dp(CLOCK_GAP_DP)
+                else -> bars.top + dp(prefs.topSpaceDp + LIST_TOP_DP)
+            }
             params.bottomMargin = bars.bottom + dp(20)
             list.setPadding(start, 0, end, 0)
             manager.stackFromEnd = prefs.favoritesPosition == FavoritesPosition.BOTTOM
@@ -431,7 +443,27 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         adapter.nowPlaying = track
         val moved = track?.packageName != playingPackage
         playingPackage = track?.packageName
-        if (moved && mode == Mode.Pinned && !reordering) render() else adapter.notifyDataSetChanged()
+        if (moved && mode == Mode.Pinned && !reordering) renderChanges() else adapter.notifyDataSetChanged()
+    }
+
+    /**
+     * Shows the player coming or going: it fades while the favorites slide to make room or close
+     * the gap. The list runs without an item animator the rest of the time, so letters switch at once.
+     */
+    private fun renderChanges() {
+        list.itemAnimator = DefaultItemAnimator().apply {
+            addDuration = PLAYER_FADE_MS
+            removeDuration = PLAYER_FADE_MS
+            moveDuration = PLAYER_SLIDE_MS
+            changeDuration = PLAYER_FADE_MS
+        }
+        adapter.submitChanges(currentItems())
+        // The animations start on the next frame; once they are done, the list goes back to instant changes.
+        list.postDelayed({
+            list.itemAnimator?.isRunning {
+                if (!reordering) list.itemAnimator = null
+            }
+        }, PLAYER_FADE_MS + PLAYER_SLIDE_MS)
     }
 
     private fun playingApp(): App? {
@@ -614,18 +646,14 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     }
 
     private fun clockBlock(): LinearLayout {
-        clockTime = TextClock(this).apply {
-            typeface = Type.light
-            textSize = 76f
-            includeFontPadding = false
-        }
+        clockTime = ClockFace(this)
         clockDate = TextClock(this).apply {
             val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM")
             format12Hour = pattern
             format24Hour = pattern
             typeface = Type.medium
             textSize = 17f
-            setPadding(dp(2), dp(4), 0, 0)
+            setPadding(dp(2), 0, 0, 0)
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -644,10 +672,13 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private companion object {
         const val QUICK_ICON_DP = 28
         const val MEDIA_ART_DP = 56
+        const val PLAYER_FADE_MS = 240L
+        const val PLAYER_SLIDE_MS = 320L
         const val CLOCK_TOP_DP = 32
         const val ROW_INSET_DP = 8
         const val LIST_TOP_DP = 190
         const val LIST_TOP_BARE_DP = 24
+        const val CLOCK_GAP_DP = 28
         const val LETTER_TOP_DP = 20
         const val LIST_END_DP = 92
         const val WAVE_WIDTH_DP = 150

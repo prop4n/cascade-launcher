@@ -63,6 +63,9 @@ class PlayerRow(context: Context) : LinearLayout(context) {
 
     var controls: Controls? = null
 
+    /** The track shown last, to fade the cover and names in when the next one starts. */
+    private var shownTrack: List<String?>? = null
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -78,6 +81,14 @@ class PlayerRow(context: Context) : LinearLayout(context) {
 
     /** [fallbackArt] stands in for a track that has no cover: the app's own icon. */
     fun bind(track: NowPlaying, appLabel: String, fallbackArt: Bitmap?, look: Look) {
+        val trackId = listOf(track.packageName, track.title, track.artist)
+        if (shownTrack != null && shownTrack != trackId) {
+            listOf(art, title, artist).forEach {
+                it.alpha = TRACK_FADE_FROM
+                it.animate().alpha(1f).setDuration(TRACK_FADE_MS).start()
+            }
+        }
+        shownTrack = trackId
         val style = look.style
         val onCard = style == PlayerStyle.CARD || style == PlayerStyle.COVER
         val minimal = style == PlayerStyle.MINIMAL
@@ -164,5 +175,7 @@ class PlayerRow(context: Context) : LinearLayout(context) {
         const val ROW_INSET_DP = 8
         const val CARD_TITLE_SP = 17f
         const val ARTIST_SP = 14f
+        const val TRACK_FADE_FROM = 0.15f
+        const val TRACK_FADE_MS = 260L
     }
 }

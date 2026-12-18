@@ -1,5 +1,7 @@
 package io.github.prop4n.cascade.settings
 
+import io.github.prop4n.cascade.clock.ClockLayout
+import io.github.prop4n.cascade.clock.ClockStyle
 import io.github.prop4n.cascade.core.KeyValueStore
 import io.github.prop4n.cascade.icons.IconFill
 import io.github.prop4n.cascade.icons.IconShape
@@ -119,6 +121,24 @@ class Prefs(private val store: KeyValueStore) {
         get() = enumOf(KEY_PLAYER_POSITION, PlayerPosition.IN_ROW)
         set(value) = store.put(KEY_PLAYER_POSITION, value.name)
 
+    var clockStyle: ClockStyle
+        get() = enumOf(KEY_CLOCK_STYLE, ClockStyle.CLASSIC)
+        set(value) = store.put(KEY_CLOCK_STYLE, value.name)
+
+    var clockLayout: ClockLayout
+        get() = enumOf(KEY_CLOCK_LAYOUT, ClockLayout.ROW)
+        set(value) = store.put(KEY_CLOCK_LAYOUT, value.name)
+
+    /** The clock's size, as the text size in sp. */
+    var clockSize: Int
+        get() = number(KEY_CLOCK_SIZE, CLOCK_SIZE)
+        set(value) = putNumber(KEY_CLOCK_SIZE, value, CLOCK_SIZE)
+
+    /** Each face keeps its own weight, since their ranges differ. */
+    fun clockWeight(style: ClockStyle): Int = style.weightOf(store.get(KEY_CLOCK_WEIGHT + style.name)?.toIntOrNull())
+
+    fun setClockWeight(style: ClockStyle, weight: Int) = store.put(KEY_CLOCK_WEIGHT + style.name, style.weightOf(weight).toString())
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -153,6 +173,7 @@ class Prefs(private val store: KeyValueStore) {
         val SIDE_MARGIN = Range(min = 8, max = 64, default = 28)
         val TOP_SPACE = Range(min = 0, max = 200, default = 0)
         val ICON_GAP = Range(min = 8, max = 36, default = 18)
+        val CLOCK_SIZE = Range(min = 48, max = 140, default = 76)
 
         private const val KEY_ROW_HEIGHT = "row_height"
         private const val KEY_SIDE_MARGIN = "side_margin"
@@ -175,6 +196,10 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_WAVE = "show_wave"
         private const val KEY_STATUS_BAR = "show_status_bar"
         private const val KEY_CLOCK = "show_clock"
+        private const val KEY_CLOCK_STYLE = "clock_style"
+        private const val KEY_CLOCK_SIZE = "clock_size"
+        private const val KEY_CLOCK_WEIGHT = "clock_weight_"
+        private const val KEY_CLOCK_LAYOUT = "clock_layout"
         private const val KEY_DATE = "show_date"
         private const val KEY_HAPTICS = "wave_haptics"
     }

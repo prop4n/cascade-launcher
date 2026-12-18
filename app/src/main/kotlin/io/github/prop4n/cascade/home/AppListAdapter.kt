@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.App
@@ -88,6 +89,30 @@ class AppListAdapter(
     fun submit(newItems: List<Item>) {
         items = newItems.toMutableList()
         notifyDataSetChanged()
+    }
+
+    /**
+     * Swaps in [newItems] telling the list what came, went or moved, so an item animator can show
+     * it. Used when the player comes or goes, not for whole new lists such as another letter.
+     */
+    fun submitChanges(newItems: List<Item>) {
+        val old = items
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = newItems.size
+            override fun areItemsTheSame(oldPosition: Int, newPosition: Int) = identity(old[oldPosition]) == identity(newItems[newPosition])
+            override fun areContentsTheSame(oldPosition: Int, newPosition: Int) = old[oldPosition] == newItems[newPosition]
+        })
+        items = newItems.toMutableList()
+        diff.dispatchUpdatesTo(this)
+    }
+
+    /** One player at most, so it is the same item wherever it goes; apps are themselves. */
+    private fun identity(item: Item): String = when (item) {
+        is Item.Heading -> "heading:${item.letter}"
+        is Item.Entry -> "app:${item.app.key}"
+        is Item.Hint -> "hint"
+        is Item.Player -> "player"
     }
 
     fun move(from: Int, to: Int) {

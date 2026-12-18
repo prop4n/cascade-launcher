@@ -20,6 +20,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.util.LruCache
 import androidx.core.content.ContextCompat
 import io.github.prop4n.cascade.icons.Categories
@@ -95,11 +96,25 @@ class IconCache(context: Context) {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         when (look.style) {
-            IconStyle.ORIGINAL -> drawOriginal(canvas, app, info.getIcon(0) ?: return null, sizePx, look)
+            IconStyle.ORIGINAL -> drawOriginal(canvas, info.getIcon(0) ?: return null, sizePx, look)
             IconStyle.THEMED -> drawThemed(canvas, info.getIcon(0) ?: return null, sizePx, look)
             IconStyle.GLYPHS -> drawGlyph(canvas, app, sizePx, look)
         }
-        return bitmap
+        return if (app.user == Process.myUserHandle()) bitmap else badged(bitmap, app)
+    }
+
+    /**
+     * Work and private apps get the system's badge in every style, so they can be told apart
+     * from their personal twins however the icons are drawn.
+     */
+    private fun badged(icon: Bitmap, app: App): Bitmap {
+        val sizePx = icon.width
+        val badge = appContext.packageManager.getUserBadgedIcon(BitmapDrawable(appContext.resources, icon), app.user)
+        if (badge is BitmapDrawable && badge.bitmap === icon) return icon
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        badge.setBounds(0, 0, sizePx, sizePx)
+        badge.draw(Canvas(out))
+        return out
     }
 
     /** The outline of the chosen shape, [inset] pixels inside the icon's square. */
@@ -132,25 +147,17 @@ class IconCache(context: Context) {
         canvas.restoreToCount(outer)
     }
 
-    /**
-     * The app's own icon. Adaptive icons are cut to the chosen shape; older icons keep theirs.
-     * Work apps get their badge back on top.
-     */
-    private fun drawOriginal(canvas: Canvas, app: App, icon: Drawable, sizePx: Int, look: IconLook) {
+    /** The app's own icon. Adaptive icons are cut to the chosen shape; older icons keep theirs. */
+    private fun drawOriginal(canvas: Canvas, icon: Drawable, sizePx: Int, look: IconLook) {
         if (icon !is AdaptiveIconDrawable) {
-            val badged = appContext.packageManager.getUserBadgedIcon(icon, app.user)
-            badged.setBounds(0, 0, sizePx, sizePx)
-            badged.draw(canvas)
+            icon.setBounds(0, 0, sizePx, sizePx)
+            icon.draw(canvas)
             return
         }
-        val shaped = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        masked(Canvas(shaped), shapePath(look.shape, sizePx)) { c ->
+        masked(canvas, shapePath(look.shape, sizePx)) { c ->
             icon.background?.let { drawLayer(c, it, sizePx) }
             icon.foreground?.let { drawLayer(c, it, sizePx) }
         }
-        val badged = appContext.packageManager.getUserBadgedIcon(BitmapDrawable(appContext.resources, shaped), app.user)
-        badged.setBounds(0, 0, sizePx, sizePx)
-        badged.draw(canvas)
     }
 
     /**

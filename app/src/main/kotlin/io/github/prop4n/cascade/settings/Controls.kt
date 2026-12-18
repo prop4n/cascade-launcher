@@ -225,6 +225,7 @@ class ValueSlider(
     range: Prefs.Range,
     step: Int,
     value: Int,
+    private val format: (Int) -> String = { context.getString(io.github.prop4n.cascade.R.string.value_dp, it) },
     private val onChange: (Int) -> Unit,
 ) : LinearLayout(context) {
 
@@ -232,7 +233,7 @@ class ValueSlider(
         orientation = VERTICAL
         val scale = SliderScale(range.min, range.max, step)
         val readout = TextView(context).apply {
-            text = context.getString(io.github.prop4n.cascade.R.string.value_dp, value)
+            text = format(value)
             textSize = 15f
             typeface = Type.medium
             setTextColor(Ink.TEXT_MUTED)
@@ -256,7 +257,7 @@ class ValueSlider(
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, position: Int, fromUser: Boolean) {
                     val v = scale.valueAt(position)
-                    readout.text = context.getString(io.github.prop4n.cascade.R.string.value_dp, v)
+                    readout.text = format(v)
                     if (fromUser) {
                         bar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onChange(v)

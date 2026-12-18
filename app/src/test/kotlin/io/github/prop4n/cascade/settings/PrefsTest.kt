@@ -132,4 +132,22 @@ class PrefsTest {
         assertEquals(io.github.prop4n.cascade.icons.IconShape.CIRCLE, prefs.iconShape)
         assertEquals(io.github.prop4n.cascade.icons.IconFill.FILLED, prefs.iconFill)
     }
+
+    @Test
+    fun theClockStartsClassicAndKeepsItsSizeInRange() {
+        val prefs = Prefs(MemoryStore())
+        assertEquals(io.github.prop4n.cascade.clock.ClockStyle.CLASSIC, prefs.clockStyle)
+        assertEquals(io.github.prop4n.cascade.clock.ClockLayout.ROW, prefs.clockLayout)
+        assertEquals(76, prefs.clockSize)
+        prefs.clockSize = 400
+        assertEquals(140, prefs.clockSize)
+    }
+
+    @Test
+    fun eachClockFaceKeepsItsOwnWeight() {
+        val prefs = Prefs(MemoryStore())
+        prefs.setClockWeight(io.github.prop4n.cascade.clock.ClockStyle.BUBBLE, 600)
+        assertEquals(600, prefs.clockWeight(io.github.prop4n.cascade.clock.ClockStyle.BUBBLE))
+        assertEquals(800, prefs.clockWeight(io.github.prop4n.cascade.clock.ClockStyle.GROTESK))
+    }
 }

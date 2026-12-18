@@ -90,4 +90,21 @@
     <string name="fill_filled">Filled</string>
     <string name="fill_outline">Outline</string>
     <string name="fill_bare">Bare</string>
+    <string name="page_clock">Clock</string>
+    <string name="pref_clock_size">Size</string>
+    <string name="pref_clock_weight">Weight</string>
+    <string name="summary_notifications">Notifications</string>
+    <string name="pref_clock_style">Style</string>
+    <string name="clock_classic">Classic</string>
+    <string name="clock_bubble">Bubble</string>
+    <string name="clock_numerals">Numerals</string>
+    <string name="pref_clock_layout">Layout</string>
+    <string name="clock_row">Row</string>
+    <string name="clock_column">Column</string>
+    <string name="clock_soft">Soft</string>
+    <string name="clock_grotesk">Grotesk</string>
+    <string name="clock_editorial">Editorial</string>
+    <string name="clock_poster">Poster</string>
+    <string name="clock_retro">Retro</string>
+    <string name="clock_line">Line</string>
 </resources>

@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -16,6 +17,10 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.prop4n.cascade.R
+import io.github.prop4n.cascade.clock.ClockFace
+import io.github.prop4n.cascade.clock.ClockLayout
+import io.github.prop4n.cascade.clock.ClockStyle
+import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.icons.IconFill
 import io.github.prop4n.cascade.icons.IconShape
 import io.github.prop4n.cascade.media.PlayerPosition
@@ -165,6 +170,7 @@ class SettingsLayer(
         LOOK(R.string.page_look, R.drawable.ic_look),
         ICONS(R.string.page_icons, R.drawable.ic_cat_app),
         LAYOUT(R.string.page_layout, R.drawable.ic_layout),
+        CLOCK(R.string.page_clock, R.drawable.ic_cat_clock),
         HOME(R.string.page_home, R.drawable.ic_home),
         PLAYER(R.string.page_player, R.drawable.ic_play),
         GESTURES(R.string.page_gestures, R.drawable.ic_gesture),
@@ -224,6 +230,7 @@ class SettingsLayer(
                         Page.ICONS -> iconsPage(palette)
                         Page.LAYOUT -> layoutPage(palette)
                         Page.HOME -> homePage(palette)
+                        Page.CLOCK -> clockPage(palette)
                         Page.PLAYER -> playerPage(palette)
                         Page.GESTURES -> gesturesPage(palette)
                     }
@@ -315,11 +322,15 @@ class SettingsLayer(
             }
             Page.LAYOUT -> listOf(s(positionName(prefs.favoritesPosition)), s(sizeName(prefs.labelSize)), context.getString(R.string.value_dp, prefs.sideMarginDp))
             Page.HOME -> listOfNotNull(
-                s(R.string.pref_clock).takeIf { prefs.showClock },
-                s(R.string.pref_date).takeIf { prefs.showDate },
+                s(R.string.summary_notifications).takeIf { prefs.showNotifications },
                 s(R.string.pref_wave).takeIf { prefs.showWave },
                 s(R.string.pref_status_bar).takeIf { prefs.showStatusBar },
             ).ifEmpty { listOf(s(R.string.summary_bare)) }
+            Page.CLOCK -> if (!prefs.showClock) {
+                listOf(s(R.string.summary_off))
+            } else {
+                listOf(s(clockStyleName(prefs.clockStyle)), s(if (prefs.clockLayout == ClockLayout.ROW) R.string.clock_row else R.string.clock_column))
+            }
             Page.PLAYER -> if (prefs.showMediaPlayer) listOf(s(playerStyleName(prefs.playerStyle)), s(playerPositionName(prefs.playerPosition))) else listOf(s(R.string.summary_off))
             Page.GESTURES -> listOf(s(gestureName(prefs.searchGesture)), s(if (prefs.waveHaptics) R.string.summary_haptics_on else R.string.summary_haptics_off))
         }.joinToString(" · ")
@@ -430,12 +441,90 @@ class SettingsLayer(
         PlayerPosition.BOTTOM -> R.string.position_bottom
     }
 
-    private fun LinearLayout.homePage(palette: Palette) {
-        addView(notificationRows(palette))
+    private fun LinearLayout.clockPage(palette: Palette) {
         addView(switches(
             palette,
             R.string.pref_clock to (prefs.showClock to { v: Boolean -> prefs.showClock = v }),
             R.string.pref_date to (prefs.showDate to { v: Boolean -> prefs.showDate = v }),
+        ))
+        section(R.string.pref_clock_style, clockStyleRow(palette))
+        section(R.string.pref_clock_layout, choice(palette, listOf(
+            R.string.clock_row to ClockLayout.ROW,
+            R.string.clock_column to ClockLayout.COLUMN,
+        ), prefs.clockLayout) {
+            prefs.clockLayout = it
+            // The samples show the chosen layout too.
+            post { fillPanel() }
+        })
+        val plain: (Int) -> String = { it.toString() }
+        slider(palette, R.string.pref_clock_size, Prefs.CLOCK_SIZE, 4, prefs.clockSize, plain) { prefs.clockSize = it }
+        val style = prefs.clockStyle
+        style.weights?.let { range ->
+            val weights = Prefs.Range(range.first, range.last, style.signature)
+            slider(palette, R.string.pref_clock_weight, weights, WEIGHT_STEP, prefs.clockWeight(style), plain) {
+                prefs.setClockWeight(style, it)
+            }
+        }
+    }
+
+    /** Every clock face as a live sample in a disc, to pick by eye as on a lock screen. */
+    private fun clockStyleRow(palette: Palette): View {
+        val discs = mutableMapOf<ClockStyle, FrameLayout>()
+        fun paint(disc: FrameLayout, selected: Boolean) {
+            disc.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(palette.control)
+                if (selected) setStroke(context.dp(3), palette.accent)
+            }
+        }
+        val row = LinearLayout(context)
+        val ink = WallpaperInk(Ink.TEXT, Ink.TEXT_MUTED, Color.TRANSPARENT)
+        val size = context.dp(DISC_DP)
+        ClockStyle.entries.forEach { style ->
+            val disc = FrameLayout(context).apply {
+                contentDescription = context.getString(clockStyleName(style))
+                addView(ClockFace(context).apply {
+                    sample = SAMPLE_HOUR to SAMPLE_MINUTE
+                    fitPx = (size * DISC_FILL).toInt()
+                    configure(style, prefs.clockLayout, prefs.clockSize, prefs.clockWeight(style), ink)
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+                setOnClickListener {
+                    val before = prefs.clockStyle
+                    prefs.clockStyle = style
+                    discs.forEach { (s, d) -> paint(d, s == style) }
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    onChanged()
+                    // The weight slider belongs to the face: rebuild it for the new one.
+                    if (before != style) post { fillPanel() }
+                }
+            }
+            paint(disc, style == prefs.clockStyle)
+            discs[style] = disc
+            row.addView(disc, LinearLayout.LayoutParams(size, size).apply { marginEnd = context.dp(10) })
+        }
+        return android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(row)
+        }
+    }
+
+    private fun clockStyleName(style: ClockStyle) = when (style) {
+        ClockStyle.CLASSIC -> R.string.clock_classic
+        ClockStyle.BUBBLE -> R.string.clock_bubble
+        ClockStyle.SOFT -> R.string.clock_soft
+        ClockStyle.GROTESK -> R.string.clock_grotesk
+        ClockStyle.EDITORIAL -> R.string.clock_editorial
+        ClockStyle.POSTER -> R.string.clock_poster
+        ClockStyle.RETRO -> R.string.clock_retro
+        ClockStyle.LINE -> R.string.clock_line
+        ClockStyle.NUMERALS -> R.string.clock_numerals
+    }
+
+    private fun LinearLayout.homePage(palette: Palette) {
+        addView(notificationRows(palette))
+        addView(switches(
+            palette,
             R.string.pref_wave to (prefs.showWave to { v: Boolean -> prefs.showWave = v }),
             R.string.pref_status_bar to (prefs.showStatusBar to { v: Boolean -> prefs.showStatusBar = v }),
         ))
@@ -501,8 +590,16 @@ class SettingsLayer(
         addView(content)
     }
 
-    private fun LinearLayout.slider(palette: Palette, titleRes: Int, range: Prefs.Range, step: Int, value: Int, save: (Int) -> Unit) {
-        addView(ValueSlider(context, palette, context.getString(titleRes), range, step, value) {
+    private fun LinearLayout.slider(
+        palette: Palette,
+        titleRes: Int,
+        range: Prefs.Range,
+        step: Int,
+        value: Int,
+        format: (Int) -> String = { context.getString(R.string.value_dp, it) },
+        save: (Int) -> Unit,
+    ) {
+        addView(ValueSlider(context, palette, context.getString(titleRes), range, step, value, format) {
             save(it)
             onChanged()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -607,6 +704,11 @@ class SettingsLayer(
     // endregion
 
     private companion object {
+        const val SAMPLE_HOUR = 9
+        const val SAMPLE_MINUTE = 30
+        const val DISC_DP = 84
+        const val DISC_FILL = 0.66f
+        const val WEIGHT_STEP = 50
         /** Share of the screen height the panel takes; the preview gets the rest. */
         const val PANEL_SHARE = 0.56f
         const val PANEL_RADIUS_DP = 28
