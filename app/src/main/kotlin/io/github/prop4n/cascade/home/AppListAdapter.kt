@@ -37,8 +37,8 @@ class AppListAdapter(
         data class Hint(val text: String) : Item
         /** The track playing from [app], with its controls. */
         data class Player(val app: App) : Item
-        /** A widget, by the system's id for it, at the height it was given. */
-        data class Widget(val id: Int, val heightDp: Int) : Item
+        /** A stack of widgets, by the system's ids for them, at the height they share. */
+        data class Stack(val ids: List<Int>, val heightDp: Int) : Item
     }
 
     /** The view of a widget, made once by the activity and moved into whichever row shows it. */
@@ -46,6 +46,9 @@ class AppListAdapter(
 
     /** Told a widget's size once its row is laid out, so the widget can fit its content. */
     var onWidgetSized: ((Int, Int, Int) -> Unit)? = null
+
+    /** The page each stack shows, by the stack's first id, kept while the launcher runs. */
+    val stackPages = mutableMapOf<Int, Int>()
 
     private var items: MutableList<Item> = mutableListOf()
 
@@ -121,7 +124,7 @@ class AppListAdapter(
         is Item.Entry -> "app:${item.app.key}"
         is Item.Hint -> "hint"
         is Item.Player -> "player"
-        is Item.Widget -> "widget:${item.id}"
+        is Item.Stack -> "stack:${item.ids.first()}"
     }
 
     fun move(from: Int, to: Int) {
@@ -145,7 +148,7 @@ class AppListAdapter(
         is Item.Entry -> ENTRY
         is Item.Hint -> HINT
         is Item.Player -> PLAYER
-        is Item.Widget -> WIDGET
+        is Item.Stack -> WIDGET
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -163,7 +166,7 @@ class AppListAdapter(
                 setLineSpacing(context.dp(4).toFloat(), 1f)
             }
             PLAYER -> PlayerRow(context)
-            WIDGET -> android.widget.FrameLayout(context)
+            WIDGET -> io.github.prop4n.cascade.widgets.WidgetStackView(context)
             else -> EntryRow(context)
         }
         view.layoutParams = RecyclerView.LayoutParams(
@@ -185,23 +188,20 @@ class AppListAdapter(
             }
             is Item.Entry -> (holder.itemView as EntryRow).bind(item.app, item.highlighted, holder)
             is Item.Player -> bindPlayer(holder.itemView as PlayerRow, item.app, position)
-            is Item.Widget -> bindWidget(holder.itemView as android.widget.FrameLayout, item)
+            is Item.Stack -> bindStack(holder.itemView as io.github.prop4n.cascade.widgets.WidgetStackView, item)
         }
     }
 
-    private fun bindWidget(frame: android.widget.FrameLayout, item: Item.Widget) {
-        val height = frame.context.dp(item.heightDp)
-        frame.layoutParams = (frame.layoutParams as RecyclerView.LayoutParams).apply {
-            this.height = height
-            bottomMargin = frame.context.dp(WIDGET_GAP_DP)
+    private fun bindStack(stack: io.github.prop4n.cascade.widgets.WidgetStackView, item: Item.Stack) {
+        stack.layoutParams = (stack.layoutParams as RecyclerView.LayoutParams).apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+            bottomMargin = stack.context.dp(WIDGET_GAP_DP)
         }
-        val view = widgetView?.invoke(item.id)
-        if (view != null && view.parent !== frame) {
-            (view.parent as? ViewGroup)?.removeView(view)
-            frame.removeAllViews()
-            frame.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-        frame.post { if (frame.width > 0) onWidgetSized?.invoke(item.id, frame.width, height) }
+        val key = item.ids.first()
+        stack.widgetView = widgetView
+        stack.onSized = onWidgetSized
+        stack.onPage = { stackPages[key] = it }
+        stack.bind(item.ids, stack.context.dp(item.heightDp), stackPages[key] ?: 0, ink.text)
     }
 
     private fun bindPlayer(row: PlayerRow, app: App, position: Int) {

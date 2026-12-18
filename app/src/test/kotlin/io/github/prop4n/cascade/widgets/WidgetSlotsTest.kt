@@ -2,6 +2,7 @@ package io.github.prop4n.cascade.widgets
 
 import io.github.prop4n.cascade.core.KeyValueStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,11 +17,11 @@ class WidgetSlotsTest {
     }
 
     @Test
-    fun widgetsKeepTheOrderTheyWereAddedIn() {
+    fun eachNewWidgetStartsItsOwnStackUnderTheOthers() {
         val slots = WidgetSlots(MemoryStore())
         slots.add(12, 180)
         slots.add(7, 120)
-        assertEquals(listOf(WidgetSlot(12, 180), WidgetSlot(7, 120)), slots.slots)
+        assertEquals(listOf(WidgetSlot(listOf(12), 180), WidgetSlot(listOf(7), 120)), slots.slots)
     }
 
     @Test
@@ -28,42 +29,63 @@ class WidgetSlotsTest {
         val slots = WidgetSlots(MemoryStore())
         slots.add(3, 100)
         slots.add(3, 200)
-        assertEquals(listOf(WidgetSlot(3, 100)), slots.slots)
+        slots.addTo(3, 3)
+        assertEquals(listOf(WidgetSlot(listOf(3), 100)), slots.slots)
     }
 
     @Test
-    fun heightsStayWithinBounds() {
+    fun widgetsAddedToAStackGoToItsRight() {
+        val slots = WidgetSlots(MemoryStore())
+        slots.add(1, 150)
+        slots.add(2, 150)
+        slots.addTo(1, 5)
+        slots.addTo(5, 6)
+        assertEquals(listOf(1, 5, 6), slots.stackOf(6)?.ids)
+        assertEquals(listOf(2), slots.stackOf(2)?.ids)
+    }
+
+    @Test
+    fun widgetsMoveWithinTheirStack() {
+        val slots = WidgetSlots(MemoryStore())
+        slots.add(1, 150)
+        slots.addTo(1, 2)
+        slots.addTo(1, 3)
+        slots.move(2, 2, 0)
+        assertEquals(listOf(3, 1, 2), slots.stackOf(1)?.ids)
+        slots.move(1, 0, 9)
+        assertEquals(listOf(3, 1, 2), slots.stackOf(1)?.ids)
+    }
+
+    @Test
+    fun removingTheLastWidgetOfAStackRemovesTheStack() {
+        val slots = WidgetSlots(MemoryStore())
+        slots.add(1, 100)
+        slots.addTo(1, 2)
+        slots.add(9, 100)
+        slots.remove(1)
+        assertEquals(listOf(2), slots.stackOf(2)?.ids)
+        slots.remove(2)
+        assertNull(slots.stackOf(2))
+        assertEquals(listOf(9), slots.slots.single().ids)
+    }
+
+    @Test
+    fun aStackSharesOneHeightWithinBounds() {
         val slots = WidgetSlots(MemoryStore())
         slots.add(1, 10)
         assertEquals(WidgetSlots.MIN_HEIGHT_DP, slots.slots.single().heightDp)
+        slots.addTo(1, 2)
+        slots.setHeight(2, 233)
+        assertEquals(233, slots.slots.single().heightDp)
         slots.setHeight(1, 10_000)
         assertEquals(WidgetSlots.MAX_HEIGHT_DP, slots.slots.single().heightDp)
     }
 
     @Test
-    fun removingLeavesTheOthers() {
-        val slots = WidgetSlots(MemoryStore())
-        slots.add(1, 100)
-        slots.add(2, 100)
-        slots.remove(1)
-        assertEquals(listOf(2), slots.slots.map { it.id })
-    }
-
-    @Test
-    fun aDamagedEntryIsSkipped() {
+    fun widgetsSavedBeforeStacksReadAsStacksOfOne() {
         val store = MemoryStore()
-        store.data["widgets"] = "5:150\nnonsense\n9:x\n8:200"
-        assertEquals(listOf(5, 8), WidgetSlots(store).slots.map { it.id })
+        store.data["widgets"] = "5:150\nnonsense\n9:x\n8,4:200"
+        assertEquals(listOf(WidgetSlot(listOf(5), 150), WidgetSlot(listOf(8, 4), 200)), WidgetSlots(store).slots)
         assertTrue(WidgetSlots(MemoryStore()).slots.isEmpty())
-    }
-
-    @Test
-    fun aWidgetCanBeGivenAnyHeightWithinBounds() {
-        val slots = WidgetSlots(MemoryStore())
-        slots.add(4, 150)
-        slots.setHeight(4, 233)
-        assertEquals(233, slots.slots.single().heightDp)
-        slots.setHeight(4, 5)
-        assertEquals(WidgetSlots.MIN_HEIGHT_DP, slots.slots.single().heightDp)
     }
 }

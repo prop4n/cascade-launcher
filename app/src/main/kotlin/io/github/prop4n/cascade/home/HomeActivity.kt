@@ -102,11 +102,15 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var widgetSlots: io.github.prop4n.cascade.widgets.WidgetSlots
     private lateinit var widgetPicker: io.github.prop4n.cascade.widgets.WidgetPicker
     private lateinit var widgetResizer: io.github.prop4n.cascade.widgets.WidgetResizer
+    private lateinit var stackEditor: io.github.prop4n.cascade.widgets.StackEditor
     private val widgetManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
     private val widgetViews = mutableMapOf<Int, io.github.prop4n.cascade.widgets.HeldWidgetView>()
 
     /** A widget being added, waiting for the user to allow or configure it. */
     private var pendingWidget: Pair<Int, android.appwidget.AppWidgetProviderInfo>? = null
+
+    /** The stack the widget being added joins, by one of its widgets; null for a stack of its own. */
+    private var pendingStack: Int? = null
     private lateinit var shortcuts: Shortcuts
     private lateinit var media: MediaWatcher
 
@@ -216,6 +220,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         quick = QuickPanel(root)
         widgetPicker = io.github.prop4n.cascade.widgets.WidgetPicker(root)
         widgetResizer = io.github.prop4n.cascade.widgets.WidgetResizer(root)
+        stackEditor = io.github.prop4n.cascade.widgets.StackEditor(root)
         settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs, ::requestCalendar)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -285,6 +290,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         widgetHost.stopListening()
         widgetPicker.dismiss()
         widgetResizer.finish()
+        stackEditor.dismiss()
         // Coming back to the launcher always starts from the pinned apps.
         sheet.dismiss()
         search.close(animated = false)
@@ -311,6 +317,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             quick.isShowing -> quick.dismiss()
             widgetPicker.isShowing -> widgetPicker.dismiss()
             widgetResizer.isActive -> widgetResizer.finish()
+            stackEditor.isShowing -> stackEditor.dismiss()
             reordering -> stopReordering()
             settings.isOpen -> if (!settings.back()) settings.close()
             search.isOpen -> search.close()
@@ -323,7 +330,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
      * gesture while it still has something to scroll in that direction.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (search.isOpen || sheet.isShowing || quick.isShowing || widgetPicker.isShowing || widgetResizer.isActive || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
+        if (search.isOpen || sheet.isShowing || quick.isShowing || widgetPicker.isShowing || widgetResizer.isActive || stackEditor.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -391,8 +398,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         Mode.Pinned -> {
             // Widgets sit above the favorites; while reordering, only the pins remain.
             val widgets = if (reordering) emptyList() else widgetSlots.slots
-                .filter { widgetManager.getAppWidgetInfo(it.id) != null }
-                .map { AppListAdapter.Item.Widget(it.id, it.heightDp) }
+                .map { slot -> slot.copy(ids = slot.ids.filter { widgetManager.getAppWidgetInfo(it) != null }) }
+                .filter { it.ids.isNotEmpty() }
+                .map { AppListAdapter.Item.Stack(it.ids, it.heightDp) }
             val pinned = pins.keys.mapNotNull(catalog::find)
             // Reordering moves the pins themselves, so the player steps aside meanwhile.
             val player = if (reordering) null else playingApp()
@@ -538,9 +546,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
      * Adds a widget picked from the list. Android may first ask the user to allow it, then the
      * widget may open its own setup; it lands on the home screen only once both are done.
      */
-    private fun addWidget(info: android.appwidget.AppWidgetProviderInfo) {
+    private fun addWidget(info: android.appwidget.AppWidgetProviderInfo, into: Int? = null) {
         val id = widgetHost.allocateAppWidgetId()
         pendingWidget = id to info
+        pendingStack = into
         if (widgetManager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) {
             configureWidget(id, info)
         } else {
@@ -567,7 +576,15 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private fun placeWidget(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
         pendingWidget = null
-        widgetSlots.add(id, (info.minHeight / resources.displayMetrics.density).toInt() + WIDGET_PADDING_DP)
+        val stack = pendingStack?.let(widgetSlots::stackOf)
+        pendingStack = null
+        if (stack != null) {
+            // Joining a stack: it opens on the newcomer, at the right end.
+            widgetSlots.addTo(stack.key, id)
+            adapter.stackPages[stack.key] = stack.ids.size
+        } else {
+            widgetSlots.add(id, (info.minHeight / resources.displayMetrics.density).toInt() + WIDGET_PADDING_DP)
+        }
         if (mode != Mode.Pinned) mode = Mode.Pinned
         render()
     }
@@ -586,37 +603,70 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private fun dropWidget(id: Int) {
         pendingWidget = null
+        pendingStack = null
         widgetHost.deleteAppWidgetId(id)
     }
 
     private fun holdWidget(id: Int) {
         if (reordering || settings.isOpen) return
         val info = widgetManager.getAppWidgetInfo(id)
-        val label = info?.loadLabel(packageManager) ?: getString(R.string.action_add_widget)
-        sheet.show(label, null, listOf(
-            ActionSheet.Action(R.drawable.ic_taller, getString(R.string.widget_resize)) { resizeWidget(id) },
-            ActionSheet.Action(R.drawable.ic_uninstall, getString(R.string.widget_remove)) {
-                widgetSlots.remove(id)
-                widgetViews.remove(id)
-                widgetHost.deleteAppWidgetId(id)
+        val label = info?.loadLabel(packageManager) ?: getString(R.string.widgets_title)
+        val stack = widgetSlots.stackOf(id) ?: return
+        val palette = look().palette
+        sheet.show(label, null, buildList {
+            add(ActionSheet.Action(R.drawable.ic_widgets, getString(R.string.stack_add)) {
+                widgetPicker.show(palette) { addWidget(it, into = id) }
+            })
+            if (stack.ids.size > 1) {
+                add(ActionSheet.Action(R.drawable.ic_drag, getString(R.string.stack_edit)) { editStack(id) })
+            }
+            add(ActionSheet.Action(R.drawable.ic_taller, getString(R.string.widget_resize)) { resizeWidget(id) })
+            add(ActionSheet.Action(R.drawable.ic_uninstall, getString(R.string.widget_remove)) {
+                removeWidget(id)
+                render()
+            })
+        }, palette)
+    }
+
+    /** Reorder the widgets of a stack, take some out, or add one. */
+    private fun editStack(anyId: Int) {
+        val stack = widgetSlots.stackOf(anyId) ?: return
+        var anchor = stack.ids.first()
+        val entries = stack.ids.map { io.github.prop4n.cascade.widgets.StackEditor.Entry(it, widgetManager.getAppWidgetInfo(it)) }
+        stackEditor.show(
+            entries,
+            look().palette,
+            onMove = { from, to -> widgetSlots.move(anchor, from, to) },
+            onRemove = { gone ->
+                removeWidget(gone)
+                widgetSlots.slots.firstOrNull { slot -> stack.ids.any { it in slot.ids } }?.let { anchor = it.key }
+            },
+            onAdd = { widgetPicker.show(look().palette) { addWidget(it, into = anchor) } },
+            onClose = {
+                adapter.stackPages.remove(stack.key)
                 render()
             },
-        ), look().palette)
+        )
+    }
+
+    private fun removeWidget(id: Int) {
+        widgetSlots.remove(id)
+        widgetViews.remove(id)
+        widgetHost.deleteAppWidgetId(id)
     }
 
     /** Drag the handle under the widget to give it the height you want. */
     private fun resizeWidget(id: Int) {
-        val frame = widgetViews[id]?.parent as? View ?: return
+        var parent = widgetViews[id]?.parent
+        while (parent != null && parent !is io.github.prop4n.cascade.widgets.WidgetStackView) parent = parent.parent
+        val stackView = parent as? io.github.prop4n.cascade.widgets.WidgetStackView ?: return
         val density = resources.displayMetrics.density
         widgetResizer.start(
-            frame,
+            stackView.pagesView,
             look().palette,
             minPx = (io.github.prop4n.cascade.widgets.WidgetSlots.MIN_HEIGHT_DP * density).toInt(),
             maxPx = (io.github.prop4n.cascade.widgets.WidgetSlots.MAX_HEIGHT_DP * density).toInt(),
-            onResize = { height ->
-                frame.layoutParams = frame.layoutParams.apply { this.height = height }
-                sizeWidget(id, frame.width, height)
-            },
+            onResize = { height -> stackView.setPageHeight(height) },
             onDone = { height ->
                 widgetSlots.setHeight(id, (height / density).toInt())
                 render()

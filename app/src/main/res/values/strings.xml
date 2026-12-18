@@ -143,4 +143,7 @@
         <item quantity="one">%1$d widget</item>
         <item quantity="other">%1$d widgets</item>
     </plurals>
+    <string name="stack_title">Stack</string>
+    <string name="stack_add">Add to stack</string>
+    <string name="stack_edit">Edit stack</string>
 </resources>
