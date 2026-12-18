@@ -135,7 +135,12 @@
     <string name="widgets_title">Widgets</string>
     <string name="widgets_none">No app on this phone offers widgets</string>
     <string name="widgets_size">%1$d × %2$d</string>
-    <string name="widget_taller">Taller</string>
-    <string name="widget_shorter">Shorter</string>
     <string name="widget_remove">Remove widget</string>
+    <string name="widget_resize">Resize</string>
+    <string name="widgets_search">Search apps and widgets</string>
+    <string name="widgets_no_match">No widget matches</string>
+    <plurals name="widgets_count">
+        <item quantity="one">%1$d widget</item>
+        <item quantity="other">%1$d widgets</item>
+    </plurals>
 </resources>

@@ -19,9 +19,9 @@ class WidgetSlots(private val store: KeyValueStore) {
 
     fun remove(id: Int) = save(slots.filter { it.id != id })
 
-    /** Grows or shrinks a widget by [deltaDp], within the allowed heights. */
-    fun resize(id: Int, deltaDp: Int) =
-        save(slots.map { if (it.id == id) it.copy(heightDp = clamp(it.heightDp + deltaDp)) else it })
+    /** Gives a widget a height of its own, within the allowed heights. */
+    fun setHeight(id: Int, heightDp: Int) =
+        save(slots.map { if (it.id == id) it.copy(heightDp = clamp(heightDp)) else it })
 
     private fun parse(entry: String): WidgetSlot? {
         val (id, height) = entry.split(FIELD).takeIf { it.size == 2 } ?: return null
@@ -33,7 +33,6 @@ class WidgetSlots(private val store: KeyValueStore) {
     companion object {
         const val MIN_HEIGHT_DP = 72
         const val MAX_HEIGHT_DP = 480
-        const val STEP_DP = 40
 
         fun clamp(heightDp: Int) = heightDp.coerceIn(MIN_HEIGHT_DP, MAX_HEIGHT_DP)
 

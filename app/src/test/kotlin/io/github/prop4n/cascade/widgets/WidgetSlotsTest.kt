@@ -36,10 +36,8 @@ class WidgetSlotsTest {
         val slots = WidgetSlots(MemoryStore())
         slots.add(1, 10)
         assertEquals(WidgetSlots.MIN_HEIGHT_DP, slots.slots.single().heightDp)
-        slots.resize(1, 10_000)
+        slots.setHeight(1, 10_000)
         assertEquals(WidgetSlots.MAX_HEIGHT_DP, slots.slots.single().heightDp)
-        slots.resize(1, -WidgetSlots.STEP_DP)
-        assertEquals(WidgetSlots.MAX_HEIGHT_DP - WidgetSlots.STEP_DP, slots.slots.single().heightDp)
     }
 
     @Test
@@ -57,5 +55,15 @@ class WidgetSlotsTest {
         store.data["widgets"] = "5:150\nnonsense\n9:x\n8:200"
         assertEquals(listOf(5, 8), WidgetSlots(store).slots.map { it.id })
         assertTrue(WidgetSlots(MemoryStore()).slots.isEmpty())
+    }
+
+    @Test
+    fun aWidgetCanBeGivenAnyHeightWithinBounds() {
+        val slots = WidgetSlots(MemoryStore())
+        slots.add(4, 150)
+        slots.setHeight(4, 233)
+        assertEquals(233, slots.slots.single().heightDp)
+        slots.setHeight(4, 5)
+        assertEquals(WidgetSlots.MIN_HEIGHT_DP, slots.slots.single().heightDp)
     }
 }

@@ -101,6 +101,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var widgetHost: io.github.prop4n.cascade.widgets.HomeWidgetHost
     private lateinit var widgetSlots: io.github.prop4n.cascade.widgets.WidgetSlots
     private lateinit var widgetPicker: io.github.prop4n.cascade.widgets.WidgetPicker
+    private lateinit var widgetResizer: io.github.prop4n.cascade.widgets.WidgetResizer
     private val widgetManager by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
     private val widgetViews = mutableMapOf<Int, io.github.prop4n.cascade.widgets.HeldWidgetView>()
 
@@ -214,6 +215,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         sheet = ActionSheet(root)
         quick = QuickPanel(root)
         widgetPicker = io.github.prop4n.cascade.widgets.WidgetPicker(root)
+        widgetResizer = io.github.prop4n.cascade.widgets.WidgetResizer(root)
         settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs, ::requestCalendar)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -282,6 +284,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         super.onStop()
         widgetHost.stopListening()
         widgetPicker.dismiss()
+        widgetResizer.finish()
         // Coming back to the launcher always starts from the pinned apps.
         sheet.dismiss()
         search.close(animated = false)
@@ -307,6 +310,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             sheet.isShowing -> sheet.dismiss()
             quick.isShowing -> quick.dismiss()
             widgetPicker.isShowing -> widgetPicker.dismiss()
+            widgetResizer.isActive -> widgetResizer.finish()
             reordering -> stopReordering()
             settings.isOpen -> if (!settings.back()) settings.close()
             search.isOpen -> search.close()
@@ -319,7 +323,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
      * gesture while it still has something to scroll in that direction.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (search.isOpen || sheet.isShowing || quick.isShowing || widgetPicker.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
+        if (search.isOpen || sheet.isShowing || quick.isShowing || widgetPicker.isShowing || widgetResizer.isActive || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -590,14 +594,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         val info = widgetManager.getAppWidgetInfo(id)
         val label = info?.loadLabel(packageManager) ?: getString(R.string.action_add_widget)
         sheet.show(label, null, listOf(
-            ActionSheet.Action(R.drawable.ic_taller, getString(R.string.widget_taller)) {
-                widgetSlots.resize(id, io.github.prop4n.cascade.widgets.WidgetSlots.STEP_DP)
-                render()
-            },
-            ActionSheet.Action(R.drawable.ic_shorter, getString(R.string.widget_shorter)) {
-                widgetSlots.resize(id, -io.github.prop4n.cascade.widgets.WidgetSlots.STEP_DP)
-                render()
-            },
+            ActionSheet.Action(R.drawable.ic_taller, getString(R.string.widget_resize)) { resizeWidget(id) },
             ActionSheet.Action(R.drawable.ic_uninstall, getString(R.string.widget_remove)) {
                 widgetSlots.remove(id)
                 widgetViews.remove(id)
@@ -605,6 +602,26 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                 render()
             },
         ), look().palette)
+    }
+
+    /** Drag the handle under the widget to give it the height you want. */
+    private fun resizeWidget(id: Int) {
+        val frame = widgetViews[id]?.parent as? View ?: return
+        val density = resources.displayMetrics.density
+        widgetResizer.start(
+            frame,
+            look().palette,
+            minPx = (io.github.prop4n.cascade.widgets.WidgetSlots.MIN_HEIGHT_DP * density).toInt(),
+            maxPx = (io.github.prop4n.cascade.widgets.WidgetSlots.MAX_HEIGHT_DP * density).toInt(),
+            onResize = { height ->
+                frame.layoutParams = frame.layoutParams.apply { this.height = height }
+                sizeWidget(id, frame.width, height)
+            },
+            onDone = { height ->
+                widgetSlots.setHeight(id, (height / density).toInt())
+                render()
+            },
+        )
     }
 
     /** Opens a system screen from the clock, if this phone has one for it. */
