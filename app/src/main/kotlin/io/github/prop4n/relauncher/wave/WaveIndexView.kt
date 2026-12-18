@@ -64,7 +64,7 @@ class WaveIndexView(context: Context) : View(context) {
     private var strengthAnimator: ValueAnimator? = null
 
     init {
-        contentDescription = "Alphabet"
+        contentDescription = context.getString(io.github.prop4n.relauncher.R.string.wave_description)
     }
 
     fun setLetters(newLetters: List<Char>) {

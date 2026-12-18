@@ -665,6 +665,13 @@ class SettingsLayer(
             setTextColor(Ink.TEXT)
             setPadding(context.dp(2), context.dp(14), 0, context.dp(4))
         })
+        if (Languages.canChoose()) {
+            val options = listOf<Pair<String, String?>>(context.getString(R.string.language_system) to null) +
+                Languages.SUPPORTED.map { Languages.nameOf(it) to it }
+            section(R.string.pref_language, ChoicePills(context, palette, options, Languages.current(context)) {
+                Languages.choose(context, it)
+            })
+        }
         addView(switches(palette, R.string.pref_auto_updates to (prefs.autoUpdates to { v: Boolean -> prefs.autoUpdates = v })))
         addView(TextView(context).apply {
             setText(R.string.update_check_now)

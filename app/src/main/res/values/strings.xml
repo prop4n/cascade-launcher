@@ -55,7 +55,7 @@
     <string name="pref_top_space">Space at the top</string>
     <string name="pref_row_height">Row height</string>
     <string name="pref_icon_gap">Space beside icons</string>
-    <string name="value_dp">%1$d dp</string>
+    <string name="value_dp" translatable="false">%1$d dp</string>
     <string name="summary_bare">Nothing but your apps</string>
     <string name="summary_haptics_on">Haptic ticks</string>
     <string name="summary_haptics_off">No haptics</string>
@@ -107,14 +107,14 @@
     <string name="clock_retro">Retro</string>
     <string name="clock_line">Line</string>
     <string name="pref_veil">Shade behind text</string>
-    <string name="value_percent">%1$d %%</string>
+    <string name="value_percent" translatable="false">%1$d %%</string>
     <string name="pref_agenda">Next event</string>
-    <string name="agenda_hour">1 h</string>
-    <string name="agenda_three_hours">3 h</string>
+    <string name="agenda_hour" translatable="false">1 h</string>
+    <string name="agenda_three_hours" translatable="false">3 h</string>
     <string name="agenda_today">Today</string>
     <string name="agenda_now">Now · %1$s</string>
     <string name="agenda_soon">In %1$d min · %2$s</string>
-    <string name="agenda_at">%1$s · %2$s</string>
+    <string name="agenda_at" translatable="false">%1$s · %2$s</string>
     <string name="agenda_until">Until %1$s · %2$s</string>
     <string name="agenda_untitled">Event</string>
     <string name="agenda_needs_calendar">The next event needs access to your calendar</string>
@@ -124,7 +124,7 @@
     <string name="battery_charging">Charging · %1$d %%</string>
     <string name="battery_charged">Charged</string>
     <string name="battery_low">Low battery · %1$d %%</string>
-    <string name="battery_level">%1$d %%</string>
+    <string name="battery_level" translatable="false">%1$d %%</string>
     <string name="nothing_to_open">No app on this phone opens that</string>
     <string name="pref_icon_pack">Icon pack</string>
     <string name="icon_pack_none">reLauncher icons</string>
@@ -133,7 +133,7 @@
     <string name="action_add_widget">Add widget</string>
     <string name="widgets_title">Widgets</string>
     <string name="widgets_none">No app on this phone offers widgets</string>
-    <string name="widgets_size">%1$d × %2$d</string>
+    <string name="widgets_size" translatable="false">%1$d × %2$d</string>
     <string name="widget_remove">Remove widget</string>
     <string name="widget_resize">Resize</string>
     <string name="widgets_search">Search apps and widgets</string>
@@ -158,7 +158,7 @@
     <string name="default_declined_safe">Your current home screen is kept as it is. You can switch back at any time in the system settings.</string>
     <string name="default_retry">Try again</string>
     <string name="page_about">About</string>
-    <string name="about_version">reLauncher %1$s</string>
+    <string name="about_version" translatable="false">reLauncher %1$s</string>
     <string name="pref_auto_updates">Look for updates</string>
     <string name="update_check_now">Check for updates</string>
     <string name="about_updates_source">Updates come from the releases of github.com/prop4n/relauncher, and install only once you confirm.</string>
@@ -172,4 +172,16 @@
     <string name="update_downloading">Downloading the update…</string>
     <string name="update_allow_install">Allow reLauncher to install the update, then come back</string>
     <string name="update_failed">The update could not be installed</string>
+    <plurals name="notifications_new">
+        <item quantity="one">%1$d new</item>
+        <item quantity="other">%1$d new</item>
+    </plurals>
+    <string name="age_now">now</string>
+    <string name="age_minutes" translatable="false">%1$d min</string>
+    <string name="age_hours" translatable="false">%1$d h</string>
+    <string name="age_days">%1$d d</string>
+    <string name="wave_description">Alphabet</string>
+    <string name="pref_language">Language</string>
+    <string name="language_system">System</string>
+    <string name="notification_new_single">New</string>
 </resources>

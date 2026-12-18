@@ -148,6 +148,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         applyPrefs()
     }
 
+    private val words by lazy { io.github.prop4n.relauncher.notifications.ResourceWords(this) }
+
     /** Notifications and the passing minutes both change the lines under the apps. */
     private val notificationsListener = NotificationStore.Listener { adapter.notifyDataSetChanged() }
     private val minuteTick = object : android.content.BroadcastReceiver() {
@@ -312,7 +314,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun notificationLine(app: App): String? {
         if (!prefs.showNotifications) return null
         val summary = NotificationStore.summaries["${app.profile}/${app.component.packageName}"] ?: return null
-        return Notifications.describe(summary, System.currentTimeMillis(), prefs.notificationContent)
+        return Notifications.describe(summary, System.currentTimeMillis(), prefs.notificationContent, words)
     }
 
     override fun onStop() {

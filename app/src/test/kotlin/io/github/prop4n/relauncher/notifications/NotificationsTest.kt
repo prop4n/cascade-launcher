@@ -6,6 +6,14 @@ import org.junit.Test
 
 class NotificationsTest {
 
+    private val english = object : NotificationWords {
+        override fun count(count: Int) = if (count == 1) "New" else "$count new"
+        override val now = "now"
+        override fun minutes(count: Long) = "$count min"
+        override fun hours(count: Long) = "$count h"
+        override fun days(count: Long) = "$count d"
+    }
+
     private val now = 1_000_000_000L
 
     private fun note(app: String, minutesAgo: Long, title: String? = "Alex", text: String? = "On my way",
@@ -40,30 +48,30 @@ class NotificationsTest {
     fun withoutContentOnlyTheCountAndAgeShow() {
         val one = Notifications.summarize(listOf(note("0/a", 7))).getValue("0/a")
         val two = Notifications.summarize(listOf(note("0/a", 7), note("0/a", 9))).getValue("0/a")
-        assertEquals("New · 7 min", Notifications.describe(one, now, showContent = false))
-        assertEquals("2 new · 7 min", Notifications.describe(two, now, showContent = false))
+        assertEquals("New · 7 min", Notifications.describe(one, now, showContent = false, english))
+        assertEquals("2 new · 7 min", Notifications.describe(two, now, showContent = false, english))
     }
 
     @Test
     fun withContentTheAgeComesFirstThenTheMessage() {
         val one = Notifications.summarize(listOf(note("0/a", 7))).getValue("0/a")
-        assertEquals("7 min · Alex: On my way", Notifications.describe(one, now, showContent = true))
+        assertEquals("7 min · Alex: On my way", Notifications.describe(one, now, showContent = true, english))
     }
 
     @Test
     fun aMissingTitleOrTextStillReadsWell() {
         val noText = Notifications.summarize(listOf(note("0/a", 3, text = null))).getValue("0/a")
         val nothing = Notifications.summarize(listOf(note("0/a", 3, title = null, text = null))).getValue("0/a")
-        assertEquals("3 min · Alex", Notifications.describe(noText, now, showContent = true))
-        assertEquals("New · 3 min", Notifications.describe(nothing, now, showContent = true))
+        assertEquals("3 min · Alex", Notifications.describe(noText, now, showContent = true, english))
+        assertEquals("New · 3 min", Notifications.describe(nothing, now, showContent = true, english))
     }
 
     @Test
     fun agesReadNaturally() {
-        assertEquals("now", Notifications.age(20_000))
-        assertEquals("59 min", Notifications.age(59 * 60_000L))
-        assertEquals("2 h", Notifications.age(2 * 3_600_000L + 5))
-        assertEquals("3 d", Notifications.age(3 * 86_400_000L))
+        assertEquals("now", Notifications.age(20_000, english))
+        assertEquals("59 min", Notifications.age(59 * 60_000L, english))
+        assertEquals("2 h", Notifications.age(2 * 3_600_000L + 5, english))
+        assertEquals("3 d", Notifications.age(3 * 86_400_000L, english))
     }
 
     @Test

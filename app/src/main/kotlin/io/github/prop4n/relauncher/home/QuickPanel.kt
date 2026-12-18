@@ -133,7 +133,7 @@ class QuickPanel(private val host: FrameLayout) {
                 ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(context).apply {
-                text = Notifications.age(System.currentTimeMillis() - info.postTime)
+                text = Notifications.age(System.currentTimeMillis() - info.postTime, io.github.prop4n.relauncher.notifications.ResourceWords(context))
                 textSize = 13f
                 typeface = Type.regular
                 setTextColor(Ink.TEXT_FAINT)

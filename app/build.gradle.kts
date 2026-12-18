@@ -42,6 +42,12 @@ android {
         buildConfig = true
     }
 
+    // The languages offered to the system come from the translated resources: adding a
+    // values-xx folder is enough for a new one to appear in the phone's per-app language list.
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     buildTypes {
         // Builds made while developing install next to the released app instead of over it.
         debug {
