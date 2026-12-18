@@ -28,6 +28,9 @@ data class NowPlaying(
  */
 class MediaWatcher(context: Context, private val artPx: Int, private val onChange: () -> Unit) {
 
+    private val appContext = context.applicationContext
+    private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     private val manager = context.getSystemService(MediaSessionManager::class.java)
     private val component = NotificationStore.listenerComponent(context)
     private val main = Handler(Looper.getMainLooper())
@@ -35,8 +38,12 @@ class MediaWatcher(context: Context, private val artPx: Int, private val onChang
     private var shown: MediaController? = null
     private var started = false
 
-    /** The art scaled for the last track, kept so a play or pause does not scale it again. */
-    private var artFor: Any? = null
+    /**
+     * The art shown and where it came from: the bitmap the app handed over, or the address of an
+     * image it pointed to. It is redone whenever that source changes, not only with the track:
+     * apps often send a track's details first and its cover a moment later.
+     */
+    private var artSource: Any? = null
     private var art: Bitmap? = null
     private var tone: Int? = null
 
@@ -115,21 +122,65 @@ class MediaWatcher(context: Context, private val artPx: Int, private val onChang
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()?.ifEmpty { null }
         val artist = (metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.trim()?.ifEmpty { null }
-        val track = listOf(controller.packageName, title, artist)
-        if (track != artFor) {
-            artFor = track
-            art = metadata?.let(::artOf)?.let { Bitmap.createScaledBitmap(it, artPx, artPx, true) }
-            tone = art?.let { scaled ->
-                val pixels = IntArray(scaled.width * scaled.height)
-                scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
-                CoverTone.of(pixels)
+        val bitmap = metadata?.let(::bitmapOf)
+        val address = if (bitmap == null) metadata?.let(::addressOf) else null
+        val source: Any? = bitmap ?: address
+        if (source !== artSource && source != artSource) {
+            artSource = source
+            when {
+                bitmap != null -> showArt(Bitmap.createScaledBitmap(bitmap, artPx, artPx, true))
+                address != null -> {
+                    showArt(null)
+                    load(address)
+                }
+                else -> showArt(null)
             }
         }
         return NowPlaying(controller.packageName, title, artist, art, playing, tone)
     }
 
-    private fun artOf(metadata: MediaMetadata): Bitmap? =
+    private fun showArt(scaled: Bitmap?) {
+        art = scaled
+        tone = scaled?.let {
+            val pixels = IntArray(it.width * it.height)
+            it.getPixels(pixels, 0, it.width, 0, 0, it.width, it.height)
+            CoverTone.of(pixels)
+        }
+    }
+
+    /** A cover the app only points to is read in the background, at the size it is shown. */
+    private fun load(address: String) {
+        loader.execute {
+            val loaded = try {
+                val uri = android.net.Uri.parse(address)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    appContext.contentResolver.loadThumbnail(uri, android.util.Size(artPx, artPx), null)
+                } else {
+                    appContext.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                }?.let { Bitmap.createScaledBitmap(it, artPx, artPx, true) }
+            } catch (_: Exception) {
+                // Gone, not shared with us, or not an image: the player shows the app's icon.
+                null
+            }
+            main.post {
+                if (artSource != address || loaded == null) return@post
+                showArt(loaded)
+                update()
+            }
+        }
+    }
+
+    fun close() = loader.shutdownNow()
+
+    private fun bitmapOf(metadata: MediaMetadata): Bitmap? =
         metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+
+    private fun addressOf(metadata: MediaMetadata): String? =
+        listOf(
+            MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
+            MediaMetadata.METADATA_KEY_ART_URI,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+        ).firstNotNullOfOrNull { key -> metadata.getString(key)?.takeIf { it.isNotBlank() } }
 }

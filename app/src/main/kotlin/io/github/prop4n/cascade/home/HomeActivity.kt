@@ -247,6 +247,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         catalog.stop()
         icons.close()
         shortcuts.close()
+        media.close()
         widgetPicker.close()
         calendar.close()
         super.onDestroy()
