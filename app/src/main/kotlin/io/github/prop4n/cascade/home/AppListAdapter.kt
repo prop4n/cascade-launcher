@@ -37,12 +37,14 @@ class AppListAdapter(
     private var ink = WallpaperInk.LIGHT
     private var labelSp = DEFAULT_LABEL_SP
     private var showIcons = true
+    private var highlight = 0
 
     /** Applies the user's look to every row. */
-    fun restyle(ink: WallpaperInk, labelSp: Float, showIcons: Boolean) {
+    fun restyle(ink: WallpaperInk, labelSp: Float, showIcons: Boolean, highlight: Int) {
         this.ink = ink
         this.labelSp = labelSp
         this.showIcons = showIcons
+        this.highlight = highlight
         notifyDataSetChanged()
     }
 
@@ -117,7 +119,7 @@ class AppListAdapter(
         fun bind(app: App, highlighted: Boolean) {
             val radius = context.dp(18).toFloat()
             val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Ink.TEXT) }
-            val fill = if (highlighted) GradientDrawable().apply { cornerRadius = radius; setColor(Ink.HIGHLIGHT) } else null
+            val fill = if (highlighted) GradientDrawable().apply { cornerRadius = radius; setColor(highlight) } else null
             background = RippleDrawable(ColorStateList.valueOf(Ink.PRESSED), fill, mask)
             setPadding(if (highlighted) context.dp(8) else 0, 0, 0, 0)
             label.text = app.label

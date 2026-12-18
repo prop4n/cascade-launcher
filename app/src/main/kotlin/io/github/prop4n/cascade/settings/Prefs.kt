@@ -2,8 +2,17 @@ package io.github.prop4n.cascade.settings
 
 import io.github.prop4n.cascade.core.KeyValueStore
 
-/** Text on the wallpaper: white for dark wallpapers, ink for pale ones. */
-enum class TextTone { LIGHT, DARK }
+/** Text on the wallpaper: chosen from the wallpaper, white for dark ones, ink for pale ones. */
+enum class TextTone { AUTO, LIGHT, DARK }
+
+/** The colors of the panels: taken from the wallpaper, or one of the fixed palettes. */
+enum class ThemeChoice { WALLPAPER, GRAPHITE, MIDNIGHT, FOREST, SAND, ROSE }
+
+/** Where the pinned apps sit on the home screen. */
+enum class FavoritesPosition { TOP, MIDDLE, BOTTOM }
+
+/** The swipe that opens search. */
+enum class SearchGesture { SWIPE_DOWN, SWIPE_UP }
 
 /** Size of the app names on the home screen, in sp. */
 enum class LabelSize(val sp: Float) { SMALL(19f), MEDIUM(22f), LARGE(26f) }
@@ -12,8 +21,20 @@ enum class LabelSize(val sp: Float) { SMALL(19f), MEDIUM(22f), LARGE(26f) }
 class Prefs(private val store: KeyValueStore) {
 
     var textTone: TextTone
-        get() = enumOf(KEY_TONE, TextTone.LIGHT)
+        get() = enumOf(KEY_TONE, TextTone.AUTO)
         set(value) = store.put(KEY_TONE, value.name)
+
+    var theme: ThemeChoice
+        get() = enumOf(KEY_THEME, ThemeChoice.WALLPAPER)
+        set(value) = store.put(KEY_THEME, value.name)
+
+    var favoritesPosition: FavoritesPosition
+        get() = enumOf(KEY_POSITION, FavoritesPosition.BOTTOM)
+        set(value) = store.put(KEY_POSITION, value.name)
+
+    var searchGesture: SearchGesture
+        get() = enumOf(KEY_SEARCH, SearchGesture.SWIPE_DOWN)
+        set(value) = store.put(KEY_SEARCH, value.name)
 
     var labelSize: LabelSize
         get() = enumOf(KEY_LABEL_SIZE, LabelSize.MEDIUM)
@@ -45,6 +66,9 @@ class Prefs(private val store: KeyValueStore) {
 
     private companion object {
         const val KEY_TONE = "text_tone"
+        const val KEY_THEME = "theme"
+        const val KEY_POSITION = "favorites_position"
+        const val KEY_SEARCH = "search_gesture"
         const val KEY_LABEL_SIZE = "label_size"
         const val KEY_ICONS = "show_icons"
         const val KEY_CLOCK = "show_clock"

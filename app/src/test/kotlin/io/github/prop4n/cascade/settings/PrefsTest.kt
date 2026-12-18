@@ -18,7 +18,10 @@ class PrefsTest {
     @Test
     fun aFreshInstallLooksLikeTheDefaultHomeScreen() {
         val prefs = Prefs(MemoryStore())
-        assertEquals(TextTone.LIGHT, prefs.textTone)
+        assertEquals(TextTone.AUTO, prefs.textTone)
+        assertEquals(ThemeChoice.WALLPAPER, prefs.theme)
+        assertEquals(FavoritesPosition.BOTTOM, prefs.favoritesPosition)
+        assertEquals(SearchGesture.SWIPE_DOWN, prefs.searchGesture)
         assertEquals(LabelSize.MEDIUM, prefs.labelSize)
         assertTrue(prefs.showIcons)
         assertTrue(prefs.showClock)
@@ -31,6 +34,9 @@ class PrefsTest {
         val store = MemoryStore()
         Prefs(store).apply {
             textTone = TextTone.DARK
+            theme = ThemeChoice.FOREST
+            favoritesPosition = FavoritesPosition.TOP
+            searchGesture = SearchGesture.SWIPE_UP
             labelSize = LabelSize.LARGE
             showIcons = false
             showClock = false
@@ -39,6 +45,9 @@ class PrefsTest {
         }
         val reloaded = Prefs(store)
         assertEquals(TextTone.DARK, reloaded.textTone)
+        assertEquals(ThemeChoice.FOREST, reloaded.theme)
+        assertEquals(FavoritesPosition.TOP, reloaded.favoritesPosition)
+        assertEquals(SearchGesture.SWIPE_UP, reloaded.searchGesture)
         assertEquals(LabelSize.LARGE, reloaded.labelSize)
         assertFalse(reloaded.showIcons)
         assertFalse(reloaded.showClock)
@@ -50,7 +59,7 @@ class PrefsTest {
     fun unreadableValuesFallBackToDefaults() {
         val store = MemoryStore(mutableMapOf("text_tone" to "NEON", "show_icons" to "maybe", "label_size" to ""))
         val prefs = Prefs(store)
-        assertEquals(TextTone.LIGHT, prefs.textTone)
+        assertEquals(TextTone.AUTO, prefs.textTone)
         assertTrue(prefs.showIcons)
         assertEquals(LabelSize.MEDIUM, prefs.labelSize)
     }

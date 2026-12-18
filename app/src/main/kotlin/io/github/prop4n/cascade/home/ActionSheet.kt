@@ -17,6 +17,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import io.github.prop4n.cascade.ui.Ink
+import io.github.prop4n.cascade.ui.Palette
 import io.github.prop4n.cascade.ui.Type
 import io.github.prop4n.cascade.ui.dp
 
@@ -34,7 +35,7 @@ class ActionSheet(private val host: FrameLayout) {
 
     val isShowing: Boolean get() = layer != null
 
-    fun show(title: String, icon: Bitmap?, actions: List<Action>) {
+    fun show(title: String, icon: Bitmap?, actions: List<Action>, palette: Palette) {
         if (isShowing) return
         val bottomInset = ViewCompat.getRootWindowInsets(host)
             ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
@@ -43,7 +44,7 @@ class ActionSheet(private val host: FrameLayout) {
             orientation = LinearLayout.VERTICAL
             setPadding(context.dp(8), context.dp(20), context.dp(8), context.dp(8))
             background = GradientDrawable().apply {
-                setColor(Ink.SHEET)
+                setColor(palette.panel)
                 cornerRadius = context.dp(CORNER_DP).toFloat()
             }
             isClickable = true

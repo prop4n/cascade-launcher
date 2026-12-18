@@ -28,6 +28,8 @@ import io.github.prop4n.cascade.home.AppListAdapter
 import io.github.prop4n.cascade.home.HomeList
 import io.github.prop4n.cascade.home.onEmptyTap
 import io.github.prop4n.cascade.ui.Ink
+import io.github.prop4n.cascade.ui.Palette
+import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.ui.Type
 import io.github.prop4n.cascade.ui.dp
 
@@ -91,14 +93,13 @@ class SearchLayer(
         }
     }
 
+    private val barFill = GradientDrawable().apply { cornerRadius = context.dp(28).toFloat() }
+
     private val bar = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = context.dp(56)
         setPadding(context.dp(18), 0, context.dp(4), 0)
-        background = GradientDrawable().apply {
-            setColor(Ink.SHEET)
-            cornerRadius = context.dp(28).toFloat()
-        }
+        background = barFill
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_search)
             setColorFilter(Ink.TEXT_MUTED)
@@ -152,6 +153,12 @@ class SearchLayer(
                 ViewCompat.getRootWindowInsets(layer)?.let(::fit)
             }
         })
+    }
+
+    /** Results sit on a dark scrim, so they always use light text; the bar takes the panel color. */
+    fun setLook(palette: Palette, labelSp: Float, showIcons: Boolean) {
+        barFill.setColor(palette.panel)
+        adapter.restyle(WallpaperInk.LIGHT, labelSp, showIcons, palette.highlight)
     }
 
     fun open() {

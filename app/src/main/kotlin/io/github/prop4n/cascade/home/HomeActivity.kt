@@ -1,21 +1,25 @@
 package io.github.prop4n.cascade.home
 
 import android.app.Activity
+import android.app.WallpaperManager
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.graphics.Insets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.Toast
+import androidx.core.graphics.Insets
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.github.prop4n.cascade.R
@@ -26,11 +30,14 @@ import io.github.prop4n.cascade.apps.Pins
 import io.github.prop4n.cascade.core.PreferenceStore
 import io.github.prop4n.cascade.index.Sections
 import io.github.prop4n.cascade.search.SearchLayer
+import io.github.prop4n.cascade.settings.FavoritesPosition
 import io.github.prop4n.cascade.settings.Prefs
-import io.github.prop4n.cascade.settings.SettingsActivity
-import io.github.prop4n.cascade.settings.TextTone
-import io.github.prop4n.cascade.ui.WallpaperInk
+import io.github.prop4n.cascade.settings.SearchGesture
+import io.github.prop4n.cascade.settings.SettingsLayer
+import io.github.prop4n.cascade.ui.Look
 import io.github.prop4n.cascade.ui.Type
+import io.github.prop4n.cascade.ui.WallpaperLook
+import io.github.prop4n.cascade.ui.WallpaperReader
 import io.github.prop4n.cascade.ui.dp
 import io.github.prop4n.cascade.ui.onSystemBars
 import io.github.prop4n.cascade.ui.onWallpaper
@@ -39,9 +46,9 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * The whole launcher is this one screen: the clock, the pinned apps near the thumb, and the
- * alphabet wave on the right edge, which swaps the list for the apps of the letter under the
- * finger. Everything returns to the pinned apps on back, on home, and after launching an app.
+ * The whole launcher is this one screen: the clock, the pinned apps, and the alphabet wave on
+ * the right edge, which swaps the list for the apps of the letter under the finger. Everything
+ * returns to the pinned apps on back, on home, and after launching an app.
  */
 class HomeActivity : Activity(), WaveIndexView.Listener {
 
@@ -60,15 +67,22 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var clockTime: TextClock
     private lateinit var clockDate: TextClock
     private lateinit var wave: WaveIndexView
+    private lateinit var stage: FrameLayout
+    private lateinit var root: FrameLayout
     private lateinit var sheet: ActionSheet
     private lateinit var search: SearchLayer
-    private lateinit var root: FrameLayout
+    private lateinit var settings: SettingsLayer
 
     private var sections: Map<Char, List<App>> = emptyMap()
     private var mode: Mode = Mode.Pinned
     private var bars: Insets = Insets.NONE
+    private var wallpaper = WallpaperLook(null, false)
+    private val wallpaperListener = WallpaperManager.OnColorsChangedListener { _, _ ->
+        wallpaper = WallpaperReader.read(this)
+        applyPrefs()
+    }
 
-    // The pull-down that opens search.
+    // The swipe that opens search.
     private var downX = 0f
     private var downY = 0f
     private var mayPull = false
@@ -77,9 +91,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         super.onCreate(savedInstanceState)
         catalog = AppCatalog(this)
         pins = Pins(PreferenceStore(this, "home"))
-        prefs = Prefs(PreferenceStore(this, SettingsActivity.PREFS_FILE))
+        prefs = Prefs(PreferenceStore(this, "prefs"))
         icons = IconCache(this)
         adapter = AppListAdapter(icons, ::open, ::hold)
+        wallpaper = WallpaperReader.read(this)
 
         list = HomeList(this).apply {
             layoutManager = LinearLayoutManager(context).apply { stackFromEnd = true }
@@ -95,10 +110,19 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         clock = clockBlock()
         wave = WaveIndexView(this).also { it.listener = this }
 
-        root = FrameLayout(this).apply {
-            addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        stage = FrameLayout(this).apply {
+            addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(clock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
             addView(wave, FrameLayout.LayoutParams(dp(WAVE_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
+        }
+        root = FrameLayout(this).apply {
+            addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            // Taps and long-presses that reach the root landed on bare wallpaper.
+            setOnClickListener { showPinned() }
+            setOnLongClickListener {
+                showHomeMenu()
+                true
+            }
         }
         root.onSystemBars { insets ->
             bars = insets
@@ -109,7 +133,11 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         setContentView(root)
         search = SearchLayer(root, icons, ::open, ::hold, ::stepBack)
         sheet = ActionSheet(root)
+        settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
+        }
         catalog.start { apps ->
             search.apps = apps
             sections = Sections.group(apps) { it.label }
@@ -119,6 +147,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener)
+        }
         catalog.stop()
         super.onDestroy()
     }
@@ -128,24 +159,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         applyPrefs()
     }
 
-    /** Settings are read back every time the home screen comes into view. */
-    private fun applyPrefs() {
-        val ink = if (prefs.textTone == TextTone.DARK) WallpaperInk.DARK else WallpaperInk.LIGHT
-        adapter.restyle(ink, prefs.labelSize.sp, prefs.showIcons)
-        wave.ink = ink
-        wave.haptics = prefs.waveHaptics
-        clockTime.onWallpaper(ink)
-        clockDate.onWallpaper(ink, muted = true)
-        clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
-        clockDate.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
-        fitList()
-    }
-
     override fun onStop() {
         super.onStop()
         // Coming back to the launcher always starts from the pinned apps.
         sheet.dismiss()
         search.close(animated = false)
+        settings.close(animated = false)
         if (mode != Mode.Pinned) {
             mode = Mode.Pinned
             render()
@@ -156,24 +175,26 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         super.onNewIntent(intent)
         sheet.dismiss()
         search.close()
+        settings.close()
         showPinned()
     }
 
-    @Deprecated("The launcher has nowhere to go back to; back steps out of a letter or a sheet.")
+    @Deprecated("The launcher has nowhere to go back to; back steps out of whatever is open.")
     override fun onBackPressed() {
         when {
             sheet.isShowing -> sheet.dismiss()
+            settings.isOpen -> settings.close()
             search.isOpen -> search.close()
             else -> showPinned()
         }
     }
 
     /**
-     * A downward pull anywhere but on the wave opens search. The list keeps the gesture while
-     * it still has something to scroll back up to.
+     * The search swipe, down or up as chosen, anywhere but on the wave. The list keeps the
+     * gesture while it still has something to scroll in that direction.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (search.isOpen || sheet.isShowing) return super.dispatchTouchEvent(event)
+        if (search.isOpen || sheet.isShowing || settings.isOpen) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -181,10 +202,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                 mayPull = event.x < root.width - dp(WAVE_RAIL_DP)
             }
             MotionEvent.ACTION_MOVE -> if (mayPull) {
-                val dy = event.y - downY
-                val dx = event.x - downX
+                val down = prefs.searchGesture == SearchGesture.SWIPE_DOWN
+                val travel = if (down) event.y - downY else downY - event.y
+                val sideways = abs(event.x - downX)
+                val listCanScroll = list.canScrollVertically(if (down) -1 else 1)
                 when {
-                    dy > dp(PULL_DP) && dy > 2 * abs(dx) && !list.canScrollVertically(-1) -> {
+                    travel > dp(PULL_DP) && travel > 2 * sideways && !listCanScroll -> {
                         mayPull = false
                         val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
                         super.dispatchTouchEvent(cancel)
@@ -192,7 +215,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                         search.open()
                         return true
                     }
-                    dy < -dp(PULL_DP) || abs(dx) > dp(PULL_DP) -> mayPull = false
+                    travel < -dp(PULL_DP) || sideways > dp(PULL_DP) -> mayPull = false
                 }
             }
         }
@@ -205,6 +228,22 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     }
 
     override fun onRelease(letter: Char) = Unit
+
+    private fun look(): Look = Look.resolve(prefs.textTone, prefs.theme, wallpaper)
+
+    /** Reads every preference back and restyles the screen; called live from the settings. */
+    private fun applyPrefs() {
+        val look = look()
+        adapter.restyle(look.ink, prefs.labelSize.sp, prefs.showIcons, look.palette.highlight)
+        search.setLook(look.palette, prefs.labelSize.sp, prefs.showIcons)
+        wave.ink = look.ink
+        wave.haptics = prefs.waveHaptics
+        clockTime.onWallpaper(look.ink)
+        clockDate.onWallpaper(look.ink, muted = true)
+        clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
+        clockDate.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
+        render()
+    }
 
     private fun render() {
         val items = when (val current = mode) {
@@ -219,18 +258,41 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             is Mode.Letter -> listOf(AppListAdapter.Item.Heading(current.letter)) +
                 sections[current.letter].orEmpty().map { AppListAdapter.Item.Entry(it) }
         }
-        adapter.submit(items)
         fitList()
-        // Pinned apps sit at the bottom by the thumb; a letter opens on its heading.
-        list.scrollToPosition(if (mode == Mode.Pinned) items.size - 1 else 0)
+        adapter.submit(items)
+        val anchoredLow = mode == Mode.Pinned && prefs.favoritesPosition == FavoritesPosition.BOTTOM
+        list.scrollToPosition(if (anchoredLow) items.size - 1 else 0)
         clock.animate().alpha(if (mode == Mode.Pinned) 1f else 0f).setDuration(CLOCK_FADE_MS).start()
     }
 
-    /** Below the clock for the pinned apps; a letter takes the whole height, the clock steps aside. */
+    /**
+     * The pinned apps take only the height they need, at the top, middle or bottom of the space
+     * under the clock. A letter takes the whole height while the clock steps aside.
+     */
     private fun fitList() {
-        val clockShown = mode == Mode.Pinned && prefs.showClock
-        val top = bars.top + dp(if (clockShown) LIST_TOP_DP else LETTER_TOP_DP)
-        list.setPadding(dp(SIDE_DP - 8), top, dp(LIST_END_DP), bars.bottom + dp(20))
+        val params = list.layoutParams as FrameLayout.LayoutParams
+        val manager = list.layoutManager as LinearLayoutManager
+        if (mode == Mode.Pinned) {
+            val clockShown = prefs.showClock
+            params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            params.gravity = when (prefs.favoritesPosition) {
+                FavoritesPosition.TOP -> Gravity.TOP
+                FavoritesPosition.MIDDLE -> Gravity.CENTER_VERTICAL
+                FavoritesPosition.BOTTOM -> Gravity.BOTTOM
+            }
+            params.topMargin = bars.top + dp(if (clockShown) LIST_TOP_DP else LIST_TOP_BARE_DP)
+            params.bottomMargin = bars.bottom + dp(20)
+            list.setPadding(dp(SIDE_DP - 8), 0, dp(LIST_END_DP), 0)
+            manager.stackFromEnd = prefs.favoritesPosition == FavoritesPosition.BOTTOM
+        } else {
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT
+            params.gravity = Gravity.TOP
+            params.topMargin = 0
+            params.bottomMargin = 0
+            list.setPadding(dp(SIDE_DP - 8), bars.top + dp(LETTER_TOP_DP), dp(LIST_END_DP), bars.bottom + dp(20))
+            manager.stackFromEnd = true
+        }
+        list.layoutParams = params
     }
 
     /** While search is open the home screen fades out entirely, so nothing shows through it. */
@@ -277,7 +339,18 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                 })
             }
         }
-        sheet.show(app.label, icons.get(app, dp(44)), actions)
+        sheet.show(app.label, icons.get(app, dp(44)), actions, look().palette)
+    }
+
+    /** Long-press on the wallpaper: the launcher's own menu. */
+    private fun showHomeMenu() {
+        if (mode != Mode.Pinned || settings.isOpen) return
+        sheet.show(getString(R.string.app_name), null, listOf(
+            ActionSheet.Action(R.drawable.ic_tune, getString(R.string.action_settings)) { settings.open() },
+            ActionSheet.Action(R.drawable.ic_wallpaper, getString(R.string.action_wallpaper)) {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), getString(R.string.action_wallpaper)))
+            },
+        ), look().palette)
     }
 
     private fun clockBlock(): LinearLayout {
@@ -301,19 +374,6 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         }
     }
 
-    /** Long-press on the wallpaper: the launcher's own menu. */
-    private fun showHomeMenu() {
-        if (mode != Mode.Pinned) return
-        sheet.show(getString(R.string.app_name), null, listOf(
-            ActionSheet.Action(R.drawable.ic_tune, getString(R.string.action_settings)) {
-                startActivity(Intent(this, SettingsActivity::class.java))
-            },
-            ActionSheet.Action(R.drawable.ic_wallpaper, getString(R.string.action_wallpaper)) {
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), getString(R.string.action_wallpaper)))
-            },
-        ))
-    }
-
     private fun View.boundsOnScreen(): Rect {
         val location = IntArray(2).also(::getLocationOnScreen)
         return Rect(location[0], location[1], location[0] + width, location[1] + height)
@@ -324,12 +384,13 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private companion object {
         const val SIDE_DP = 28
         const val LIST_TOP_DP = 190
+        const val LIST_TOP_BARE_DP = 24
+        const val LETTER_TOP_DP = 20
         const val LIST_END_DP = 92
         const val WAVE_WIDTH_DP = 150
-        const val LETTER_TOP_DP = 20
-        const val FADE_EDGE_DP = 56
         const val WAVE_RAIL_DP = 40
         const val PULL_DP = 56
+        const val FADE_EDGE_DP = 56
         const val CLOCK_FADE_MS = 180L
         const val FADE_OUT_MS = 90L
         const val FADE_IN_MS = 170L
