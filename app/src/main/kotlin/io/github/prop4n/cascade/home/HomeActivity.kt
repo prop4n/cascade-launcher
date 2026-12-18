@@ -39,6 +39,7 @@ import io.github.prop4n.cascade.icons.IconLook
 import io.github.prop4n.cascade.index.Sections
 import io.github.prop4n.cascade.media.MediaWatcher
 import io.github.prop4n.cascade.media.PlayerLayout
+import io.github.prop4n.cascade.media.PlayerPosition
 import io.github.prop4n.cascade.media.Slot
 import io.github.prop4n.cascade.notifications.NotificationStore
 import io.github.prop4n.cascade.notifications.Notifications
@@ -125,8 +126,13 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private var sections: Map<Char, List<App>> = emptyMap()
     private var mode: Mode = Mode.Pinned
     private var bars: Insets = Insets.NONE
-    private var reordering = false
-    private var donePill: android.widget.TextView? = null
+    private var editing = false
+    private var editBar: LinearLayout? = null
+
+    /** The blocks shown right now, in order, which arranging moves around. */
+    private var shownBlocks: MutableList<Block> = mutableListOf()
+    private lateinit var layoutStore: PreferenceStore
+    private var presetApplied: FavoritesPosition? = null
     private lateinit var dragHelper: ItemTouchHelper
     private var wallpaper = WallpaperLook(null, false)
     private val wallpaperListener = WallpaperManager.OnColorsChangedListener { _, _ ->
@@ -153,6 +159,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         Type.load(this)
         catalog = AppCatalog(this)
         pins = Pins(PreferenceStore(this, "home"))
+        layoutStore = PreferenceStore(this, "home")
         widgetSlots = io.github.prop4n.cascade.widgets.WidgetSlots(PreferenceStore(this, "home"))
         widgetHost = io.github.prop4n.cascade.widgets.HomeWidgetHost(applicationContext)
         prefs = Prefs(PreferenceStore(this, "prefs"))
@@ -180,23 +187,23 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(FADE_EDGE_DP))
             overScrollMode = View.OVER_SCROLL_NEVER
-            onEmptyTap(longPress = ::showHomeMenu, tap = ::showPinned)
-            addOnItemTouchListener(RowSwipe(this, { !reordering && this@HomeActivity.adapter.appAt(it) != null }) { row, position ->
+            onEmptyTap(longPress = ::startEditing, tap = ::showPinned)
+            addOnItemTouchListener(RowSwipe(this, { !editing && this@HomeActivity.adapter.appAt(it) != null }) { row, position ->
                 this@HomeActivity.adapter.appAt(position)?.let { showQuick(it, row) }
             })
         }
         dragHelper = ItemTouchHelper(ReorderCallback()).also { it.attachToRecyclerView(list) }
         adapter.onStartDrag = { dragHelper.startDrag(it) }
         clock = clockBlock()
-        clock.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top != oldBottom - oldTop) clock.post { fitList() }
-        }
+        adapter.clockView = clock
+        adapter.onRemoveSpace = ::removeSpace
+        // Spaces take whatever height the other blocks leave, worked out after each layout.
+        list.viewTreeObserver.addOnGlobalLayoutListener { fitSpaces() }
         wave = WaveIndexView(this).also { it.listener = this }
 
         stage = FrameLayout(this).apply {
             background = veil
-            addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(clock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+            addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(wave, FrameLayout.LayoutParams(dp(WAVE_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
         }
         root = FrameLayout(this).apply {
@@ -204,13 +211,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             // Taps and long-presses that reach the root landed on bare wallpaper.
             setOnClickListener { showPinned() }
             setOnLongClickListener {
-                showHomeMenu()
+                startEditing()
                 true
             }
         }
         root.onSystemBars { insets ->
             bars = insets
-            clock.setPadding(dp(prefs.sideMarginDp), insets.top + dp(CLOCK_TOP_DP + prefs.topSpaceDp), dp(prefs.sideMarginDp), 0)
             fitList()
             wave.setBottomInset(insets.bottom)
         }
@@ -295,7 +301,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         sheet.dismiss()
         search.close(animated = false)
         settings.close(animated = false)
-        stopReordering()
+        stopEditing()
         if (mode != Mode.Pinned) {
             mode = Mode.Pinned
             render()
@@ -318,7 +324,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             widgetPicker.isShowing -> widgetPicker.dismiss()
             widgetResizer.isActive -> widgetResizer.finish()
             stackEditor.isShowing -> stackEditor.dismiss()
-            reordering -> stopReordering()
+            editing -> stopEditing()
             settings.isOpen -> if (!settings.back()) settings.close()
             search.isOpen -> search.close()
             else -> showPinned()
@@ -330,7 +336,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
      * gesture while it still has something to scroll in that direction.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (search.isOpen || sheet.isShowing || quick.isShowing || widgetPicker.isShowing || widgetResizer.isActive || stackEditor.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
+        if (search.isOpen || sheet.isShowing || quick.isShowing || widgetPicker.isShowing || widgetResizer.isActive || stackEditor.isShowing || settings.isOpen || editing) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -377,57 +383,132 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         adapter.restyle(look.ink, prefs.labelSize.sp, prefs.showIcons, look.palette.highlight, rowHeight, iconGap)
         adapter.restylePlayer(prefs.playerStyle, look.palette.panel)
         search.setLook(look.palette, prefs.labelSize.sp, prefs.showIcons, rowHeight, iconGap)
-        clock.setPadding(dp(prefs.sideMarginDp), bars.top + dp(CLOCK_TOP_DP + prefs.topSpaceDp), dp(prefs.sideMarginDp), 0)
+        // The clock sits in the list, whose rows carry an inner margin: it takes the same one.
+        clock.setPadding(dp(ROW_INSET_DP), 0, dp(ROW_INSET_DP), 0)
+        applyPreset()
         wave.ink = look.ink
         wave.haptics = prefs.waveHaptics
         veil.set(look.ink, prefs.veil / 100f)
         clockTime.configure(prefs.clockStyle, prefs.clockLayout, prefs.clockSize, prefs.clockWeight(prefs.clockStyle), look.ink)
         clockDate.onWallpaper(look.ink, muted = true)
-        clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
         clockDate.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
         eventLine.onWallpaper(look.ink, muted = true)
         batteryLine.onWallpaper(look.ink, muted = true)
         if (prefs.agendaRange != shownRange) loadAgenda() else refreshGlance()
-        wave.visibility = if (prefs.showWave && !reordering) View.VISIBLE else View.GONE
+        wave.visibility = if (prefs.showWave && !editing) View.VISIBLE else View.GONE
         applyStatusBar(look.ink)
         render()
     }
 
-    /** The rows to show now: the favorites with the player, or the apps of a letter. */
+    /** The rows to show now: the arranged home screen, or the apps of a letter. */
     private fun currentItems(): List<AppListAdapter.Item> = when (val current = mode) {
-        Mode.Pinned -> {
-            // Widgets sit above the favorites; while reordering, only the pins remain.
-            val widgets = if (reordering) emptyList() else widgetSlots.slots
-                .map { slot -> slot.copy(ids = slot.ids.filter { widgetManager.getAppWidgetInfo(it) != null }) }
-                .filter { it.ids.isNotEmpty() }
-                .map { AppListAdapter.Item.Stack(it.ids, it.heightDp) }
-            val pinned = pins.keys.mapNotNull(catalog::find)
-            // Reordering moves the pins themselves, so the player steps aside meanwhile.
-            val player = if (reordering) null else playingApp()
-            val shown = PlayerLayout.compose(pinned, player, prefs.playerPosition)
-            widgets + if (shown.isEmpty()) {
-                listOf(AppListAdapter.Item.Hint(getString(R.string.hint_empty)))
-            } else {
-                shown.map {
-                    when (it) {
-                        is Slot.AppSlot -> AppListAdapter.Item.Entry(it.app)
-                        is Slot.PlayerSlot -> AppListAdapter.Item.Player(it.app)
-                    }
+        Mode.Pinned -> homeItems()
+        is Mode.Letter -> listOf(AppListAdapter.Item.Heading(current.letter)) +
+            sections[current.letter].orEmpty().map { AppListAdapter.Item.Entry(it) }
+    }
+
+    /** The blocks of the home screen as last arranged, kept in step with what exists now. */
+    private fun arrangedBlocks(): List<Block> {
+        val stacks = liveStacks().map { it.ids }
+        val pinned = pins.keys.filter { catalog.find(it) != null }
+        val saved = HomeLayout.decode(layoutStore.get(LAYOUT_KEY))
+        return HomeLayout.arrange(saved, pinned, stacks, prefs.favoritesPosition)
+    }
+
+    /** Widget stacks whose widgets still exist. */
+    private fun liveStacks() = widgetSlots.slots
+        .map { slot -> slot.copy(ids = slot.ids.filter { widgetManager.getAppWidgetInfo(it) != null }) }
+        .filter { it.ids.isNotEmpty() }
+
+    /**
+     * The home screen in the user's order. While arranging, every block is shown as it is and can
+     * be moved; otherwise the player joins the apps where the settings put it: in its app's row,
+     * before the first app, or after the last.
+     */
+    private fun homeItems(): List<AppListAdapter.Item> {
+        val heights = liveStacks().associate { it.ids to it.heightDp }
+        shownBlocks = arrangedBlocks().filter { it != Block.Clock || prefs.showClock }.toMutableList()
+        val apps = shownBlocks.filterIsInstance<Block.App>().mapNotNull { catalog.find(it.key) }
+        val player = if (editing) null else playingApp()
+        val composed = PlayerLayout.compose(apps, player, prefs.playerPosition)
+        var before: Slot<App>? = null
+        var after: Slot<App>? = null
+        val aligned = when {
+            composed.size == apps.size -> composed
+            prefs.playerPosition == PlayerPosition.BOTTOM -> composed.dropLast(1).also { after = composed.last() }
+            else -> composed.drop(1).also { before = composed.first() }
+        }
+        fun item(slot: Slot<App>) = when (slot) {
+            is Slot.AppSlot -> AppListAdapter.Item.Entry(slot.app)
+            is Slot.PlayerSlot -> AppListAdapter.Item.Player(slot.app)
+        }
+        val firstApp = shownBlocks.indexOfFirst { it is Block.App }
+        val lastApp = shownBlocks.indexOfLast { it is Block.App }
+        var next = 0
+        var spaces = 0
+        val items = mutableListOf<AppListAdapter.Item>()
+        shownBlocks.forEachIndexed { index, block ->
+            when (block) {
+                Block.Clock -> items += AppListAdapter.Item.Clock
+                Block.Space -> items += AppListAdapter.Item.Space(spaces++)
+                is Block.Stack -> items += AppListAdapter.Item.Stack(
+                    block.ids,
+                    heights[block.ids] ?: io.github.prop4n.cascade.widgets.WidgetSlots.MIN_HEIGHT_DP,
+                )
+                is Block.App -> {
+                    if (index == firstApp) before?.let { items += item(it) }
+                    aligned.getOrNull(next++)?.let { items += item(it) }
+                    if (index == lastApp) after?.let { items += item(it) }
                 }
             }
         }
-        is Mode.Letter -> listOf(AppListAdapter.Item.Heading(current.letter)) +
-            sections[current.letter].orEmpty().map { AppListAdapter.Item.Entry(it) }
+        if (firstApp < 0) {
+            listOfNotNull(before, after).forEach { items += item(it) }
+            if (!editing && player == null) items += AppListAdapter.Item.Hint(getString(R.string.hint_empty))
+        }
+        return items
     }
 
     private fun render() {
         val items = currentItems()
         fitList()
         adapter.submit(items)
-        val anchoredLow = mode == Mode.Pinned && prefs.favoritesPosition == FavoritesPosition.BOTTOM
-        list.scrollToPosition(if (anchoredLow) items.size - 1 else 0)
-        clock.animate().alpha(if (mode == Mode.Pinned) 1f else 0f).setDuration(CLOCK_FADE_MS).start()
+        list.scrollToPosition(0)
     }
+
+    /**
+     * Spaces share the height the other blocks leave, so whatever follows a space is pushed down.
+     * When the blocks fill the screen, spaces take nothing and the list scrolls.
+     */
+    private fun fitSpaces() {
+        if (mode != Mode.Pinned || editing) return
+        val count = adapter.spaceCount
+        if (count == 0) return
+        if (list.childCount < adapter.itemCount) {
+            adapter.spaceHeight = 0
+            return
+        }
+        var used = 0
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            if (adapter.isSpace(list.getChildAdapterPosition(child))) continue
+            val params = child.layoutParams as ViewGroup.MarginLayoutParams
+            used += child.height + params.topMargin + params.bottomMargin
+        }
+        val free = list.height - list.paddingTop - list.paddingBottom - used
+        adapter.spaceHeight = (free / count).coerceAtLeast(0)
+    }
+
+    /** A new favorites position sets the spaces for it, keeping the order of everything else. */
+    private fun applyPreset() {
+        val position = prefs.favoritesPosition
+        val before = presetApplied
+        presetApplied = position
+        if (before == null || before == position) return
+        saveLayout(HomeLayout.preset(arrangedBlocks(), position))
+    }
+
+    private fun saveLayout(blocks: List<Block>) = layoutStore.put(LAYOUT_KEY, HomeLayout.encode(blocks))
 
     /**
      * The pinned apps take only the height they need, at the top, middle or bottom of the space
@@ -440,22 +521,13 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         val start = dp((prefs.sideMarginDp - ROW_INSET_DP).coerceAtLeast(0))
         val end = if (prefs.showWave) dp(LIST_END_DP) else dp(prefs.sideMarginDp)
         if (mode == Mode.Pinned) {
-            val clockShown = prefs.showClock
-            params.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            params.gravity = when (prefs.favoritesPosition) {
-                FavoritesPosition.TOP -> Gravity.TOP
-                FavoritesPosition.MIDDLE -> Gravity.CENTER_VERTICAL
-                FavoritesPosition.BOTTOM -> Gravity.BOTTOM
-            }
-            // The favorites start under the clock, however big it is set.
-            params.topMargin = when {
-                !clockShown -> bars.top + dp(prefs.topSpaceDp + LIST_TOP_BARE_DP)
-                clock.height > 0 -> clock.height + dp(CLOCK_GAP_DP)
-                else -> bars.top + dp(prefs.topSpaceDp + LIST_TOP_DP)
-            }
-            params.bottomMargin = bars.bottom + dp(20)
+            // The home screen takes the full height; spaces decide where its blocks sit.
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT
+            params.gravity = Gravity.TOP
+            params.topMargin = bars.top + dp(prefs.topSpaceDp + HOME_TOP_DP)
+            params.bottomMargin = bars.bottom + dp(if (editing) EDIT_BAR_ROOM_DP else HOME_BOTTOM_DP)
             list.setPadding(start, 0, end, 0)
-            manager.stackFromEnd = prefs.favoritesPosition == FavoritesPosition.BOTTOM
+            manager.stackFromEnd = false
         } else {
             params.height = ViewGroup.LayoutParams.MATCH_PARENT
             params.gravity = Gravity.TOP
@@ -487,8 +559,6 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         val homeAlpha = if (searching) 0f else 1f
         list.animate().alpha(homeAlpha).setDuration(CLOCK_FADE_MS).start()
         wave.animate().alpha(homeAlpha).setDuration(CLOCK_FADE_MS).start()
-        val clockAlpha = if (searching || mode != Mode.Pinned) 0f else 1f
-        clock.animate().alpha(clockAlpha).setDuration(CLOCK_FADE_MS).start()
     }
 
     private fun showPinned() {
@@ -608,7 +678,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     }
 
     private fun holdWidget(id: Int) {
-        if (reordering || settings.isOpen) return
+        if (editing || settings.isOpen) return
         val info = widgetManager.getAppWidgetInfo(id)
         val label = info?.loadLabel(packageManager) ?: getString(R.string.widgets_title)
         val stack = widgetSlots.stackOf(id) ?: return
@@ -784,7 +854,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         adapter.nowPlaying = track
         val moved = track?.packageName != playingPackage
         playingPackage = track?.packageName
-        if (moved && mode == Mode.Pinned && !reordering) renderChanges() else adapter.notifyDataSetChanged()
+        if (moved && mode == Mode.Pinned && !editing) renderChanges() else adapter.notifyDataSetChanged()
     }
 
     /**
@@ -802,7 +872,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         // The animations start on the next frame; once they are done, the list goes back to instant changes.
         list.postDelayed({
             list.itemAnimator?.isRunning {
-                if (!reordering) list.itemAnimator = null
+                if (!editing) list.itemAnimator = null
             }
         }, PLAYER_FADE_MS + PLAYER_SLIDE_MS)
     }
@@ -844,7 +914,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                 })
             }
             if (pinned && pins.keys.size > 1) {
-                add(ActionSheet.Action(R.drawable.ic_drag, getString(R.string.action_reorder)) { startReordering() })
+                add(ActionSheet.Action(R.drawable.ic_drag, getString(R.string.action_edit_home)) { startEditing() })
             }
             add(ActionSheet.Action(R.drawable.ic_info, getString(R.string.action_info)) {
                 catalog.showDetails(app, row.boundsOnScreen())
@@ -868,7 +938,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         render()
         list.alpha = 1f
         list.post {
-            val position = pins.keys.indexOf(key)
+            val position = adapter.positionOfApp(key)
             val row = list.findViewHolderForAdapterPosition(position)?.itemView ?: return@post
             row.scaleX = WELCOME_START_SCALE
             row.scaleY = WELCOME_START_SCALE
@@ -886,77 +956,159 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         }
     }
 
-    /** Long-press on the wallpaper: the launcher's own menu. */
-    private fun showHomeMenu() {
-        if (mode != Mode.Pinned || settings.isOpen || reordering) return
-        sheet.show(getString(R.string.app_name), null, listOf(
-            ActionSheet.Action(R.drawable.ic_widgets, getString(R.string.action_add_widget)) {
-                widgetPicker.show(look().palette, ::addWidget)
-            },
-            ActionSheet.Action(R.drawable.ic_tune, getString(R.string.action_settings)) { settings.open() },
-            ActionSheet.Action(R.drawable.ic_wallpaper, getString(R.string.action_wallpaper)) {
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), getString(R.string.action_wallpaper)))
-            },
-        ), look().palette)
-    }
-
-    /** The pinned apps get handles and can be dragged into a new order; a pill ends it. */
-    private fun startReordering() {
-        if (reordering) return
+    /**
+     * Long-press on the wallpaper: the home screen is arranged in place. Every block (the clock,
+     * widget stacks, apps, spaces) gets a handle; a bar offers widgets, spaces, the wallpaper and
+     * the settings, and Done ends it.
+     */
+    private fun startEditing() {
+        if (editing || settings.isOpen) return
+        if (search.isOpen) search.close(animated = false)
+        sheet.dismiss()
+        quick.dismiss()
         mode = Mode.Pinned
-        reordering = true
-        render()
+        editing = true
+        adapter.editing = true
         list.itemAnimator = DefaultItemAnimator()
-        adapter.reordering = true
         wave.visibility = View.GONE
-        clock.animate().alpha(REORDER_CLOCK_ALPHA).setDuration(CLOCK_FADE_MS).start()
-        val pill = donePill ?: doneButton().also {
-            donePill = it
+        render()
+        list.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        val bar = editBar ?: buildEditBar().also {
+            editBar = it
             root.addView(it, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-            ))
+                Gravity.BOTTOM,
+            ).apply {
+                marginStart = dp(EDIT_BAR_SIDE_DP)
+                marginEnd = dp(EDIT_BAR_SIDE_DP)
+            })
         }
-        val palette = look().palette
-        pill.setTextColor(palette.onAccent)
-        (pill.background as android.graphics.drawable.GradientDrawable).setColor(palette.accent)
-        (pill.layoutParams as FrameLayout.LayoutParams).bottomMargin = bars.bottom + dp(16)
-        pill.visibility = View.VISIBLE
-        pill.alpha = 0f
-        pill.translationY = dp(24).toFloat()
-        pill.animate().alpha(1f).translationY(0f).setDuration(CLOCK_FADE_MS).start()
+        paintEditBar(bar)
+        bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = bars.bottom + dp(12) }
+        bar.visibility = View.VISIBLE
+        bar.alpha = 0f
+        bar.translationY = dp(24).toFloat()
+        bar.animate().alpha(1f).translationY(0f).setDuration(CLOCK_FADE_MS).start()
     }
 
-    private fun stopReordering() {
-        if (!reordering) return
-        reordering = false
-        adapter.reordering = false
+    private fun stopEditing() {
+        if (!editing) return
+        editing = false
+        adapter.editing = false
         list.itemAnimator = null
         wave.visibility = if (prefs.showWave) View.VISIBLE else View.GONE
-        clock.animate().alpha(1f).setDuration(CLOCK_FADE_MS).start()
-        donePill?.let { pill ->
-            pill.animate().alpha(0f).translationY(dp(24).toFloat()).setDuration(CLOCK_FADE_MS)
-                .withEndAction { pill.visibility = View.GONE }.start()
+        editBar?.let { bar ->
+            bar.animate().alpha(0f).translationY(dp(24).toFloat()).setDuration(CLOCK_FADE_MS)
+                .withEndAction { bar.visibility = View.GONE }.start()
         }
         render()
     }
 
-    private fun doneButton() = android.widget.TextView(this).apply {
-        setText(R.string.done)
-        textSize = 16f
-        typeface = Type.medium
-        gravity = Gravity.CENTER
-        setPadding(dp(32), dp(14), dp(32), dp(14))
-        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(26).toFloat() }
-        setOnClickListener { stopReordering() }
+    /** Saves the order shown while arranging; a hidden clock keeps its place. */
+    private fun saveShownBlocks() {
+        val full = shownBlocks.toMutableList()
+        if (!prefs.showClock) {
+            val at = arrangedBlocks().indexOf(Block.Clock).coerceIn(0, full.size)
+            full.add(at, Block.Clock)
+        }
+        saveLayout(full)
     }
 
-    /** Drags pinned rows up and down while reordering; every drop is saved at once. */
+    private fun addSpace() {
+        if (shownBlocks.count { it == Block.Space } >= HomeLayout.MAX_SPACES) {
+            toast(R.string.edit_spaces_full)
+            return
+        }
+        shownBlocks.add(Block.Space)
+        saveShownBlocks()
+        render()
+    }
+
+    private fun removeSpace(position: Int) {
+        if (shownBlocks.getOrNull(position) != Block.Space) return
+        shownBlocks.removeAt(position)
+        saveShownBlocks()
+        render()
+    }
+
+    /** Widgets, a space, the wallpaper and the settings, then Done. */
+    private fun buildEditBar(): LinearLayout = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        isClickable = true
+        val actions = listOf<Triple<Int, Int, () -> Unit>>(
+            Triple(R.drawable.ic_widgets, R.string.edit_widgets) { widgetPicker.show(look().palette, ::addWidget) },
+            Triple(R.drawable.ic_layout, R.string.edit_space) { addSpace() },
+            Triple(R.drawable.ic_wallpaper, R.string.action_wallpaper) {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), getString(R.string.action_wallpaper)))
+            },
+            Triple(R.drawable.ic_tune, R.string.action_settings) {
+                stopEditing()
+                settings.open()
+            },
+        )
+        actions.forEach { (icon, label, run) ->
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6), 0, dp(4))
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(io.github.prop4n.cascade.ui.Ink.PRESSED),
+                    null,
+                    android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(18).toFloat()
+                        setColor(io.github.prop4n.cascade.ui.Ink.TEXT)
+                    },
+                )
+                setOnClickListener { run() }
+                addView(android.widget.ImageView(context).apply {
+                    setImageResource(icon)
+                    setColorFilter(io.github.prop4n.cascade.ui.Ink.TEXT)
+                }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                addView(android.widget.TextView(context).apply {
+                    setText(label)
+                    textSize = 11f
+                    typeface = Type.medium
+                    setTextColor(io.github.prop4n.cascade.ui.Ink.TEXT_MUTED)
+                    setPadding(0, dp(4), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        addView(android.widget.TextView(context).apply {
+            setText(R.string.done)
+            textSize = 15f
+            typeface = Type.medium
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            tag = EDIT_BAR_DONE
+            setOnClickListener { stopEditing() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(6)
+        })
+    }
+
+    /** The bar takes the theme's panel and accent, which change with the wallpaper. */
+    private fun paintEditBar(bar: LinearLayout) {
+        val palette = look().palette
+        bar.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(28).toFloat()
+            setColor(palette.panel)
+        }
+        bar.findViewWithTag<android.widget.TextView>(EDIT_BAR_DONE)?.apply {
+            setTextColor(palette.onAccent)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(palette.accent)
+            }
+        }
+    }
+
+    /** Drags any block up and down while arranging; every drop is saved at once. */
     private inner class ReorderCallback : ItemTouchHelper.Callback() {
 
         override fun getMovementFlags(recyclerView: RecyclerView, holder: RecyclerView.ViewHolder): Int =
-            if (reordering && adapter.isEntry(holder.bindingAdapterPosition)) {
+            if (editing && adapter.isMovable(holder.bindingAdapterPosition)) {
                 makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0)
             } else {
                 0
@@ -966,14 +1118,14 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             val a = from.bindingAdapterPosition
             val b = to.bindingAdapterPosition
             adapter.move(a, b)
-            pins.move(a, b)
+            shownBlocks = HomeLayout.move(shownBlocks, a, b).toMutableList()
             from.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             return true
         }
 
         override fun onSwiped(holder: RecyclerView.ViewHolder, direction: Int) = Unit
 
-        override fun isLongPressDragEnabled() = reordering
+        override fun isLongPressDragEnabled() = editing
 
         override fun onSelectedChanged(holder: RecyclerView.ViewHolder?, actionState: Int) {
             super.onSelectedChanged(holder, actionState)
@@ -986,6 +1138,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         override fun clearView(recyclerView: RecyclerView, holder: RecyclerView.ViewHolder) {
             super.clearView(recyclerView, holder)
             holder.itemView.animate().scaleX(1f).scaleY(1f).setDuration(LIFT_MS).start()
+            if (editing) saveShownBlocks()
         }
     }
 
@@ -1041,11 +1194,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val MEDIA_ART_DP = 56
         const val PLAYER_FADE_MS = 240L
         const val PLAYER_SLIDE_MS = 320L
-        const val CLOCK_TOP_DP = 32
         const val ROW_INSET_DP = 8
-        const val LIST_TOP_DP = 190
-        const val LIST_TOP_BARE_DP = 24
-        const val CLOCK_GAP_DP = 28
         const val LETTER_TOP_DP = 20
         const val LIST_END_DP = 92
         const val WAVE_WIDTH_DP = 150
@@ -1053,7 +1202,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val PULL_DP = 56
         const val FADE_EDGE_DP = 56
         const val CLOCK_FADE_MS = 180L
-        const val REORDER_CLOCK_ALPHA = 0.35f
+        const val HOME_TOP_DP = 24
+        const val HOME_BOTTOM_DP = 20
+        const val EDIT_BAR_ROOM_DP = 110
+        const val EDIT_BAR_SIDE_DP = 12
+        const val LAYOUT_KEY = "layout"
+        const val EDIT_BAR_DONE = "done"
         const val LIFT_SCALE = 1.04f
         const val LIFT_MS = 120L
         const val WELCOME_START_SCALE = 0.7f

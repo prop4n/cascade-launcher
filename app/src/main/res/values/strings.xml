@@ -146,4 +146,8 @@
     <string name="stack_title">Stack</string>
     <string name="stack_add">Add to stack</string>
     <string name="stack_edit">Edit stack</string>
+    <string name="edit_space">Space</string>
+    <string name="edit_widgets">Widgets</string>
+    <string name="edit_spaces_full">Three spaces at most</string>
+    <string name="action_edit_home">Edit home screen</string>
 </resources>

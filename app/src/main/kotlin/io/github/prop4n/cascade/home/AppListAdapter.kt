@@ -39,7 +39,21 @@ class AppListAdapter(
         data class Player(val app: App) : Item
         /** A stack of widgets, by the system's ids for them, at the height they share. */
         data class Stack(val ids: List<Int>, val heightDp: Int) : Item
+        data object Clock : Item
+        /** Room that grows to fill what the other blocks leave, pushing what follows down. */
+        data class Space(val index: Int) : Item
     }
+
+    /** The clock block, made by the activity and moved into whichever row shows it. */
+    var clockView: View? = null
+
+    /** The height each space takes outside arranging, worked out by the activity after layout. */
+    var spaceHeight = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            items.forEachIndexed { i, item -> if (item is Item.Space) notifyItemChanged(i) }
+        }
 
     /** The view of a widget, made once by the activity and moved into whichever row shows it. */
     var widgetView: ((Int) -> View?)? = null
@@ -52,8 +66,8 @@ class AppListAdapter(
 
     private var items: MutableList<Item> = mutableListOf()
 
-    /** While true, pinned rows show a handle and can be dragged; taps do nothing. */
-    var reordering = false
+    /** While true, the home screen is being arranged: every block shows a handle; taps do nothing. */
+    var editing = false
         set(value) {
             field = value
             notifyDataSetChanged()
@@ -125,6 +139,8 @@ class AppListAdapter(
         is Item.Hint -> "hint"
         is Item.Player -> "player"
         is Item.Stack -> "stack:${item.ids.first()}"
+        Item.Clock -> "clock"
+        is Item.Space -> "space:${item.index}"
     }
 
     fun move(from: Int, to: Int) {
@@ -133,6 +149,22 @@ class AppListAdapter(
     }
 
     fun isEntry(position: Int) = items.getOrNull(position) is Item.Entry
+
+    val spaceCount: Int get() = items.count { it is Item.Space }
+
+    fun isSpace(position: Int) = items.getOrNull(position) is Item.Space
+
+    /** Where an app's row is, or -1. */
+    fun positionOfApp(key: String) = items.indexOfFirst { it is Item.Entry && it.app.key == key }
+
+    /** Called with a space's position when it is tapped while arranging, to take it away. */
+    var onRemoveSpace: ((Int) -> Unit)? = null
+
+    /** Whether the block at [position] can be dragged while arranging. */
+    fun isMovable(position: Int) = when (items.getOrNull(position)) {
+        is Item.Entry, is Item.Stack, Item.Clock, is Item.Space -> true
+        else -> false
+    }
 
     /** The app of a row or of the player: what a swipe or a long press acts on. */
     fun appAt(position: Int): App? = when (val item = items.getOrNull(position)) {
@@ -149,6 +181,8 @@ class AppListAdapter(
         is Item.Hint -> HINT
         is Item.Player -> PLAYER
         is Item.Stack -> WIDGET
+        Item.Clock -> CLOCK
+        is Item.Space -> SPACE
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -166,7 +200,10 @@ class AppListAdapter(
                 setLineSpacing(context.dp(4).toFloat(), 1f)
             }
             PLAYER -> PlayerRow(context)
-            WIDGET -> io.github.prop4n.cascade.widgets.WidgetStackView(context)
+            WIDGET -> EditFrame(context).apply {
+                content.addView(io.github.prop4n.cascade.widgets.WidgetStackView(context))
+            }
+            CLOCK, SPACE -> EditFrame(context)
             else -> EntryRow(context)
         }
         view.layoutParams = RecyclerView.LayoutParams(
@@ -188,15 +225,60 @@ class AppListAdapter(
             }
             is Item.Entry -> (holder.itemView as EntryRow).bind(item.app, item.highlighted, holder)
             is Item.Player -> bindPlayer(holder.itemView as PlayerRow, item.app, position)
-            is Item.Stack -> bindStack(holder.itemView as io.github.prop4n.cascade.widgets.WidgetStackView, item)
+            is Item.Stack -> bindStack(holder.itemView as EditFrame, item, holder)
+            Item.Clock -> bindClock(holder.itemView as EditFrame, holder)
+            is Item.Space -> bindSpace(holder.itemView as EditFrame, holder)
         }
     }
 
-    private fun bindStack(stack: io.github.prop4n.cascade.widgets.WidgetStackView, item: Item.Stack) {
-        stack.layoutParams = (stack.layoutParams as RecyclerView.LayoutParams).apply {
-            height = ViewGroup.LayoutParams.WRAP_CONTENT
-            bottomMargin = stack.context.dp(WIDGET_GAP_DP)
+    private fun EditFrame.arrange(holder: RecyclerView.ViewHolder, onTap: (() -> Unit)? = null) =
+        setEditing(editing, ink.muted, onTap) { onStartDrag?.invoke(holder) }
+
+    private fun bindClock(frame: EditFrame, holder: RecyclerView.ViewHolder) {
+        val clock = clockView ?: return
+        if (clock.parent !== frame.content) {
+            (clock.parent as? ViewGroup)?.removeView(clock)
+            frame.content.removeAllViews()
+            frame.content.addView(clock)
         }
+        frame.layoutParams = (frame.layoutParams as RecyclerView.LayoutParams).apply {
+            bottomMargin = frame.context.dp(CLOCK_GAP_DP)
+        }
+        frame.arrange(holder)
+    }
+
+    private fun bindSpace(frame: EditFrame, holder: RecyclerView.ViewHolder) {
+        if (frame.content.childCount == 0) {
+            frame.content.addView(TextView(frame.context).apply {
+                setText(R.string.edit_space)
+                textSize = 14f
+                typeface = Type.medium
+                gravity = Gravity.CENTER
+            }, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val label = frame.content.getChildAt(0) as TextView
+        label.visibility = if (editing) View.VISIBLE else View.INVISIBLE
+        label.setTextColor(ink.muted)
+        frame.content.layoutParams = frame.content.layoutParams.apply {
+            height = if (editing) frame.context.dp(SPACE_EDIT_DP) else spaceHeight
+        }
+        frame.layoutParams = (frame.layoutParams as RecyclerView.LayoutParams).apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+            bottomMargin = if (editing) frame.context.dp(SPACE_GAP_DP) else 0
+        }
+        frame.arrange(holder) {
+            val at = holder.bindingAdapterPosition
+            if (at != RecyclerView.NO_POSITION) onRemoveSpace?.invoke(at)
+        }
+    }
+
+    private fun bindStack(frame: EditFrame, item: Item.Stack, holder: RecyclerView.ViewHolder) {
+        val stack = frame.content.getChildAt(0) as io.github.prop4n.cascade.widgets.WidgetStackView
+        frame.layoutParams = (frame.layoutParams as RecyclerView.LayoutParams).apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+            bottomMargin = frame.context.dp(WIDGET_GAP_DP)
+        }
+        frame.arrange(holder)
         val key = item.ids.first()
         stack.widgetView = widgetView
         stack.onSized = onWidgetSized
@@ -286,7 +368,7 @@ class AppListAdapter(
                     icon.layoutParams = it
                 }
             }
-            handle.visibility = if (reordering) VISIBLE else GONE
+            handle.visibility = if (editing) VISIBLE else GONE
             handle.setColorFilter(ink.muted)
             handle.setOnTouchListener { _, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) onStartDrag?.invoke(holder)
@@ -306,10 +388,10 @@ class AppListAdapter(
             icon.visibility = if (showIcons) VISIBLE else GONE
             boundKey = app.key
             if (showIcons) showIcon(app) else icon.setImageDrawable(null)
-            setOnClickListener { if (!reordering) onOpen(app, this) }
+            setOnClickListener { if (!editing) onOpen(app, this) }
             setOnLongClickListener {
-                if (!reordering) onHold(app, this)
-                !reordering
+                if (!editing) onHold(app, this)
+                !editing
             }
         }
     }
@@ -320,6 +402,11 @@ class AppListAdapter(
         const val HINT = 2
         const val PLAYER = 3
         const val WIDGET = 4
+        const val CLOCK = 5
+        const val SPACE = 6
+        const val CLOCK_GAP_DP = 20
+        const val SPACE_EDIT_DP = 52
+        const val SPACE_GAP_DP = 8
         const val WIDGET_GAP_DP = 12
         const val PLAYER_ICON_DP = 56
         const val ICON_DP = 40
