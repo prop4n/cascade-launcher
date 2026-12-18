@@ -116,6 +116,24 @@ class AppListAdapter(
             addView(label, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
 
+        /** The app this row shows now; an icon that arrives late for another app is dropped. */
+        private var boundKey: String? = null
+
+        private fun showIcon(app: App) {
+            val cached = icons.cached(app, iconSize)
+            icon.setImageBitmap(cached)
+            if (cached != null) {
+                icon.alpha = 1f
+                return
+            }
+            icon.alpha = 0f
+            icons.load(app, iconSize) { bitmap ->
+                if (boundKey != app.key) return@load
+                icon.setImageBitmap(bitmap)
+                icon.animate().alpha(1f).setDuration(ICON_FADE_MS).start()
+            }
+        }
+
         fun bind(app: App, highlighted: Boolean) {
             val radius = context.dp(18).toFloat()
             val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Ink.TEXT) }
@@ -126,7 +144,8 @@ class AppListAdapter(
             label.textSize = labelSp
             label.onWallpaper(ink)
             icon.visibility = if (showIcons) VISIBLE else GONE
-            icon.setImageBitmap(if (showIcons) icons.get(app, iconSize) else null)
+            boundKey = app.key
+            if (showIcons) showIcon(app) else icon.setImageDrawable(null)
             setOnClickListener { onOpen(app, this) }
             setOnLongClickListener {
                 onHold(app, this)
@@ -142,5 +161,6 @@ class AppListAdapter(
         const val ICON_DP = 40
         const val ROW_DP = 60
         const val DEFAULT_LABEL_SP = 22f
+        const val ICON_FADE_MS = 120L
     }
 }

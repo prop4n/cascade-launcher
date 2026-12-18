@@ -151,6 +151,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener)
         }
         catalog.stop()
+        icons.close()
         super.onDestroy()
     }
 

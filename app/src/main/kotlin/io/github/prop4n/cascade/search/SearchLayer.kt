@@ -50,8 +50,11 @@ class SearchLayer(
     var apps: List<App> = emptyList()
         set(value) {
             field = value
+            index = SearchIndex(value) { it.label }
             if (isOpen) refresh()
         }
+
+    private var index = SearchIndex(emptyList<App>()) { it.label }
 
     private val context = host.context
     private val window = (context as Activity).window
@@ -221,7 +224,7 @@ class SearchLayer(
 
     private fun refresh() {
         val query = field.text.toString()
-        val ranked = Ranking.rank(query, apps) { it.label }.take(MAX_RESULTS)
+        val ranked = index.rank(query).take(MAX_RESULTS)
         best = ranked.firstOrNull()
         val items = when {
             query.isBlank() -> listOf(AppListAdapter.Item.Hint(context.getString(R.string.search_empty)))
