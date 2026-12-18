@@ -23,6 +23,7 @@ import android.os.Looper
 import android.os.Process
 import android.util.LruCache
 import androidx.core.content.ContextCompat
+import io.github.prop4n.relauncher.icons.AppGlyphs
 import io.github.prop4n.relauncher.icons.Categories
 import io.github.prop4n.relauncher.icons.IconFill
 import io.github.prop4n.relauncher.icons.IconShape
@@ -274,8 +275,10 @@ class IconCache(context: Context) {
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
-        val category = Categories.classify(app.label, app.component.packageName, declared)
-        val glyph = ContextCompat.getDrawable(appContext, category.glyph())?.mutate() ?: return
+        // A well-known app gets its own glyph; any other, the glyph of its kind.
+        val res = AppGlyphs.of(app.component.packageName)
+            ?: Categories.classify(app.label, app.component.packageName, declared).glyph()
+        val glyph = ContextCompat.getDrawable(appContext, res)?.mutate() ?: return
         glyph.setTint(color)
         val inset = (sizePx * if (look.fill == IconFill.BARE) BARE_GLYPH_INSET else GLYPH_INSET).toInt()
         glyph.setBounds(inset, inset, sizePx - inset, sizePx - inset)

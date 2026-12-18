@@ -49,7 +49,7 @@ class Prefs(private val store: KeyValueStore) {
         set(value) = store.put(KEY_THEME, value.name)
 
     var favoritesPosition: FavoritesPosition
-        get() = enumOf(KEY_POSITION, FavoritesPosition.BOTTOM)
+        get() = enumOf(KEY_POSITION, FavoritesPosition.TOP)
         set(value) = store.put(KEY_POSITION, value.name)
 
     var searchGesture: SearchGesture
