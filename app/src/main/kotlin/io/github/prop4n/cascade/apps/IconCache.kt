@@ -28,6 +28,7 @@ import io.github.prop4n.cascade.icons.IconFill
 import io.github.prop4n.cascade.icons.IconShape
 import io.github.prop4n.cascade.icons.IconShapes
 import io.github.prop4n.cascade.icons.IconLook
+import io.github.prop4n.cascade.icons.IconPack
 import io.github.prop4n.cascade.icons.glyph
 import io.github.prop4n.cascade.settings.IconStyle
 import java.util.concurrent.ExecutorService
@@ -91,16 +92,73 @@ class IconCache(context: Context) {
         worker.shutdownNow()
     }
 
+    /** The pack in use, read once; null when none is chosen or it cannot be read. */
+    private var pack: IconPack? = null
+    private var packName: String? = null
+
+    @Synchronized
+    private fun packOf(name: String?): IconPack? {
+        if (name == null) return null
+        if (name != packName) {
+            packName = name
+            pack = IconPack.load(appContext, name)
+        }
+        return pack
+    }
+
     private fun draw(app: App, sizePx: Int, look: IconLook): Bitmap? {
         val info = launcherApps.resolveActivity(Intent().setComponent(app.component), app.user) ?: return null
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        when (look.style) {
-            IconStyle.ORIGINAL -> drawOriginal(canvas, info.getIcon(0) ?: return null, sizePx, look)
-            IconStyle.THEMED -> drawThemed(canvas, info.getIcon(0) ?: return null, sizePx, look)
-            IconStyle.GLYPHS -> drawGlyph(canvas, app, sizePx, look)
+        val pack = packOf(look.pack)
+        val density = appContext.resources.displayMetrics.densityDpi
+        val packIcon = pack?.iconFor(app.component, density)
+        when {
+            packIcon != null -> {
+                packIcon.setBounds(0, 0, sizePx, sizePx)
+                packIcon.draw(canvas)
+            }
+            pack != null && pack.filter.dressesOthers -> dress(canvas, pack, app, info.getIcon(0) ?: return null, sizePx, density)
+            else -> drawStyled(canvas, app, info.getIcon(0), sizePx, look) ?: return null
         }
         return if (app.user == Process.myUserHandle()) bitmap else badged(bitmap, app)
+    }
+
+    /**
+     * An app the pack does not cover, dressed in its style: the pack's background, the app's icon
+     * shrunk onto it, cut by the pack's mask, with the pack's overlay on top.
+     */
+    private fun dress(canvas: Canvas, pack: IconPack, app: App, icon: Drawable, sizePx: Int, density: Int) {
+        val filter = pack.filter
+        filter.backFor(app.component.packageName)?.let { pack.drawable(it, density) }?.let {
+            it.setBounds(0, 0, sizePx, sizePx)
+            it.draw(canvas)
+        }
+        val layer = canvas.saveLayer(null, null)
+        val inset = (sizePx * (1f - filter.scale) / 2f).toInt()
+        icon.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+        icon.draw(canvas)
+        filter.mask?.let { pack.drawable(it, density) }?.let { mask ->
+            mask.setBounds(0, 0, sizePx, sizePx)
+            canvas.saveLayer(null, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+            mask.draw(canvas)
+            canvas.restore()
+        }
+        canvas.restoreToCount(layer)
+        filter.upon?.let { pack.drawable(it, density) }?.let {
+            it.setBounds(0, 0, sizePx, sizePx)
+            it.draw(canvas)
+        }
+    }
+
+    /** The app's icon in one of the launcher's own styles; null when there is nothing to draw. */
+    private fun drawStyled(canvas: Canvas, app: App, icon: Drawable?, sizePx: Int, look: IconLook): Unit? {
+        when (look.style) {
+            IconStyle.ORIGINAL -> drawOriginal(canvas, icon ?: return null, sizePx, look)
+            IconStyle.THEMED -> drawThemed(canvas, icon ?: return null, sizePx, look)
+            IconStyle.GLYPHS -> drawGlyph(canvas, app, sizePx, look)
+        }
+        return Unit
     }
 
     /**

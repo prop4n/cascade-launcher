@@ -343,7 +343,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun applyPrefs() {
         if (resumed) syncMedia()
         val look = look()
-        icons.look = IconLook(prefs.iconStyle, look.palette.accent, look.palette.onAccent, prefs.iconShape, prefs.iconFill, look.ink.text)
+        icons.look = IconLook(prefs.iconStyle, look.palette.accent, look.palette.onAccent, prefs.iconShape, prefs.iconFill, look.ink.text, prefs.iconPack)
         val rowHeight = dp(prefs.rowHeightDp)
         val iconGap = dp(prefs.iconGapDp)
         adapter.restyle(look.ink, prefs.labelSize.sp, prefs.showIcons, look.palette.highlight, rowHeight, iconGap)

@@ -127,4 +127,8 @@
     <string name="battery_low">Low battery · %1$d %%</string>
     <string name="battery_level">%1$d %%</string>
     <string name="nothing_to_open">No app on this phone opens that</string>
+    <string name="pref_icon_pack">Icon pack</string>
+    <string name="icon_pack_none">Cascade icons</string>
+    <string name="icon_pack_find">Find icon packs</string>
+    <string name="icon_pack_fallback">Apps the pack does not cover use the style below.</string>
 </resources>

@@ -13,4 +13,6 @@ data class IconLook(
     val shape: IconShape = IconShape.CIRCLE,
     val fill: IconFill = IconFill.FILLED,
     val ink: Int = 0xFFFFFFFF.toInt(),
+    /** An installed icon pack's package, used first when set. */
+    val pack: String? = null,
 )

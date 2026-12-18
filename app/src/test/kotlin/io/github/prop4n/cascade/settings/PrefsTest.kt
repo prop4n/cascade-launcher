@@ -165,4 +165,14 @@ class PrefsTest {
         assertEquals(io.github.prop4n.cascade.glance.AgendaRange.OFF, prefs.agendaRange)
         assertEquals(io.github.prop4n.cascade.glance.BatteryMode.WHEN_IT_MATTERS, prefs.batteryMode)
     }
+
+    @Test
+    fun anIconPackCanBeChosenAndCleared() {
+        val prefs = Prefs(MemoryStore())
+        assertEquals(null, prefs.iconPack)
+        prefs.iconPack = "com.example.pack"
+        assertEquals("com.example.pack", prefs.iconPack)
+        prefs.iconPack = null
+        assertEquals(null, prefs.iconPack)
+    }
 }

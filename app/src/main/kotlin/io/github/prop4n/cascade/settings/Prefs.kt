@@ -76,6 +76,11 @@ class Prefs(private val store: KeyValueStore) {
         get() = enumOf(KEY_ICON_FILL, IconFill.FILLED)
         set(value) = store.put(KEY_ICON_FILL, value.name)
 
+    /** The package of the icon pack in use; null for the launcher's own icons. */
+    var iconPack: String?
+        get() = store.get(KEY_ICON_PACK)?.takeIf { it.isNotEmpty() }
+        set(value) = store.put(KEY_ICON_PACK, value.orEmpty())
+
     var showWave: Boolean
         get() = flag(KEY_WAVE, true)
         set(value) = store.put(KEY_WAVE, value.toString())
@@ -208,6 +213,7 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_NOTIFICATION_CONTENT = "notification_content"
         private const val KEY_ICON_STYLE = "icon_style"
         private const val KEY_ICON_SHAPE = "icon_shape"
+        private const val KEY_ICON_PACK = "icon_pack"
         private const val KEY_ICON_FILL = "icon_fill"
         private const val KEY_WAVE = "show_wave"
         private const val KEY_STATUS_BAR = "show_status_bar"

@@ -11,6 +11,7 @@ import android.view.ViewOutlineProvider
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,6 +25,7 @@ import io.github.prop4n.cascade.glance.BatteryMode
 import io.github.prop4n.cascade.clock.ClockStyle
 import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.icons.IconFill
+import io.github.prop4n.cascade.icons.IconPack
 import io.github.prop4n.cascade.icons.IconShape
 import io.github.prop4n.cascade.media.PlayerPosition
 import io.github.prop4n.cascade.media.PlayerStyle
@@ -319,7 +321,8 @@ class SettingsLayer(
                 listOf(s(R.string.summary_off))
             } else {
                 listOfNotNull(
-                    s(iconStyleName(prefs.iconStyle)),
+                    prefs.iconPack?.let { pack -> IconPack.installed(context).firstOrNull { it.packageName == pack }?.label },
+                    s(iconStyleName(prefs.iconStyle)).takeIf { prefs.iconPack == null },
                     s(shapeName(prefs.iconShape)),
                     s(fillName(prefs.iconFill)).takeIf { prefs.iconStyle != IconStyle.ORIGINAL },
                 )
@@ -377,6 +380,8 @@ class SettingsLayer(
 
     private fun LinearLayout.iconsPage(palette: Palette) {
         addView(switches(palette, R.string.pref_icons to (prefs.showIcons to { v: Boolean -> prefs.showIcons = v })))
+        section(R.string.pref_icon_pack, iconPackList(palette))
+        if (prefs.iconPack != null) addView(hint(R.string.icon_pack_fallback))
         section(R.string.pref_icon_style, choice(palette, IconStyle.entries.map { iconStyleName(it) to it }, prefs.iconStyle) {
             val fillMattered = prefs.iconStyle != IconStyle.ORIGINAL
             prefs.iconStyle = it
@@ -391,6 +396,74 @@ class SettingsLayer(
                 prefs.iconFill = it
             })
         }
+    }
+
+    /** The launcher's own icons, then every installed icon pack, with the one in use marked. */
+    private fun iconPackList(palette: Palette): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        val packs = IconPack.installed(context)
+        fun row(label: String, icon: android.graphics.drawable.Drawable?, selected: Boolean, pick: () -> Unit) = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(52)
+            setPadding(context.dp(12), 0, context.dp(12), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = context.dp(16).toFloat()
+                setColor(if (selected) palette.control else Color.TRANSPARENT)
+            }
+            setOnClickListener { pick() }
+            addView(ImageView(context).apply {
+                setImageDrawable(icon)
+                if (icon == null) setImageResource(R.drawable.ic_cat_app)
+                if (icon == null) setColorFilter(palette.accent)
+            }, LinearLayout.LayoutParams(context.dp(30), context.dp(30)).apply { marginEnd = context.dp(14) })
+            addView(TextView(context).apply {
+                text = label
+                textSize = 16f
+                typeface = Type.regular
+                setTextColor(Ink.TEXT)
+                setSingleLine()
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (selected) {
+                addView(ImageView(context).apply {
+                    setImageResource(R.drawable.ic_check)
+                    setColorFilter(palette.accent)
+                }, LinearLayout.LayoutParams(context.dp(22), context.dp(22)))
+            }
+        }
+        fun choose(pack: String?) {
+            if (prefs.iconPack == pack) return
+            prefs.iconPack = pack
+            onChanged()
+            post { fillPanel() }
+        }
+        addView(row(context.getString(R.string.icon_pack_none), null, prefs.iconPack == null) { choose(null) })
+        packs.forEach { pack ->
+            val icon = try {
+                context.packageManager.getApplicationIcon(pack.packageName)
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                null
+            }
+            addView(row(pack.label, icon, prefs.iconPack == pack.packageName) { choose(pack.packageName) })
+        }
+        if (packs.isEmpty()) {
+            addView(row(context.getString(R.string.icon_pack_find), null, false) {
+                val store = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://search?q=icon%20pack&c=apps"))
+                try {
+                    context.startActivity(store.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            })
+        }
+    }
+
+    private fun hint(res: Int) = TextView(context).apply {
+        setText(res)
+        textSize = 13f
+        typeface = Type.regular
+        setTextColor(Ink.TEXT_MUTED)
+        setPadding(context.dp(2), context.dp(10), 0, 0)
     }
 
     private fun shapeName(shape: IconShape) = when (shape) {
