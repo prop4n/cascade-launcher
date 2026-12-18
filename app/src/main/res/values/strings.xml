@@ -80,4 +80,14 @@
     <string name="player_minimal">Minimal</string>
     <string name="player_in_row">In its row</string>
     <string name="summary_off">Off</string>
+    <string name="page_icons">Icons</string>
+    <string name="pref_icon_shape">Shape</string>
+    <string name="pref_icon_fill">Fill</string>
+    <string name="shape_circle">Circle</string>
+    <string name="shape_squircle">Squircle</string>
+    <string name="shape_rounded">Rounded</string>
+    <string name="shape_square">Square</string>
+    <string name="fill_filled">Filled</string>
+    <string name="fill_outline">Outline</string>
+    <string name="fill_bare">Bare</string>
 </resources>

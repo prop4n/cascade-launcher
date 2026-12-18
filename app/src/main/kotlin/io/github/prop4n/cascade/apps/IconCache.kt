@@ -10,7 +10,12 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
@@ -18,6 +23,9 @@ import android.os.Looper
 import android.util.LruCache
 import androidx.core.content.ContextCompat
 import io.github.prop4n.cascade.icons.Categories
+import io.github.prop4n.cascade.icons.IconFill
+import io.github.prop4n.cascade.icons.IconShape
+import io.github.prop4n.cascade.icons.IconShapes
 import io.github.prop4n.cascade.icons.IconLook
 import io.github.prop4n.cascade.icons.glyph
 import io.github.prop4n.cascade.settings.IconStyle
@@ -87,50 +95,115 @@ class IconCache(context: Context) {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         when (look.style) {
-            IconStyle.ORIGINAL -> {
-                val drawable = info.getBadgedIcon(0) ?: return null
-                drawable.setBounds(0, 0, sizePx, sizePx)
-                drawable.draw(canvas)
-            }
+            IconStyle.ORIGINAL -> drawOriginal(canvas, app, info.getIcon(0) ?: return null, sizePx, look)
             IconStyle.THEMED -> drawThemed(canvas, info.getIcon(0) ?: return null, sizePx, look)
             IconStyle.GLYPHS -> drawGlyph(canvas, app, sizePx, look)
         }
         return bitmap
     }
 
-    /** A disc in the tile color, clipping whatever is drawn on it. */
-    private fun tile(canvas: Canvas, sizePx: Int, color: Int) {
-        val radius = sizePx / 2f
-        canvas.clipPath(Path().apply { addCircle(radius, radius, radius, Path.Direction.CW) })
-        canvas.drawCircle(radius, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    /** The outline of the chosen shape, [inset] pixels inside the icon's square. */
+    private fun shapePath(shape: IconShape, sizePx: Int, inset: Float = 0f): Path {
+        val size = sizePx - 2 * inset
+        val center = sizePx / 2f
+        return Path().apply {
+            when (shape) {
+                IconShape.CIRCLE -> addCircle(center, center, size / 2f, Path.Direction.CW)
+                IconShape.SQUIRCLE -> {
+                    val points = IconShapes.superellipse(size / 2f)
+                    moveTo(center + points[0].first, center + points[0].second)
+                    points.drop(1).forEach { (x, y) -> lineTo(center + x, center + y) }
+                    close()
+                }
+                else -> {
+                    val radius = size * IconShapes.cornerShare(shape)
+                    addRoundRect(RectF(inset, inset, sizePx - inset, sizePx - inset), radius, radius, Path.Direction.CW)
+                }
+            }
+        }
+    }
+
+    /** Draws [content] cut to [mask], with smooth edges (a clip path would leave them jagged). */
+    private fun masked(canvas: Canvas, mask: Path, content: (Canvas) -> Unit) {
+        val outer = canvas.saveLayer(null, null)
+        canvas.drawPath(mask, Paint(Paint.ANTI_ALIAS_FLAG))
+        canvas.saveLayer(null, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN) })
+        content(canvas)
+        canvas.restoreToCount(outer)
     }
 
     /**
-     * The app's monochrome layer in the glyph color. Apps without one are turned to grayscale and
-     * mapped between the two theme colors, so they sit with the others instead of shouting.
+     * The app's own icon. Adaptive icons are cut to the chosen shape; older icons keep theirs.
+     * Work apps get their badge back on top.
      */
-    private fun drawThemed(canvas: Canvas, icon: Drawable, sizePx: Int, look: IconLook) {
-        tile(canvas, sizePx, look.tile)
-        val mono = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && icon is AdaptiveIconDrawable) icon.monochrome else null
-        if (mono != null) {
-            mono.mutate().setTint(look.glyph)
-            drawLayer(canvas, mono, sizePx)
+    private fun drawOriginal(canvas: Canvas, app: App, icon: Drawable, sizePx: Int, look: IconLook) {
+        if (icon !is AdaptiveIconDrawable) {
+            val badged = appContext.packageManager.getUserBadgedIcon(icon, app.user)
+            badged.setBounds(0, 0, sizePx, sizePx)
+            badged.draw(canvas)
             return
         }
-        val tone = toneFilter(look)
-        if (icon is AdaptiveIconDrawable) {
-            icon.background?.let { drawLayer(canvas, it.mutate().also { d -> d.colorFilter = tone }, sizePx) }
-            icon.foreground?.let { drawLayer(canvas, it.mutate().also { d -> d.colorFilter = tone }, sizePx) }
-        } else {
-            icon.mutate().colorFilter = tone
-            val inset = (sizePx * LEGACY_INSET).toInt()
-            icon.setBounds(inset, inset, sizePx - inset, sizePx - inset)
-            icon.draw(canvas)
+        val shaped = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        masked(Canvas(shaped), shapePath(look.shape, sizePx)) { c ->
+            icon.background?.let { drawLayer(c, it, sizePx) }
+            icon.foreground?.let { drawLayer(c, it, sizePx) }
+        }
+        val badged = appContext.packageManager.getUserBadgedIcon(BitmapDrawable(appContext.resources, shaped), app.user)
+        badged.setBounds(0, 0, sizePx, sizePx)
+        badged.draw(canvas)
+    }
+
+    /**
+     * Lays the tile for the chosen fill and returns the color the icon itself takes on it: the
+     * glyph color on a filled tile, the text color on an outline or on bare wallpaper.
+     */
+    private fun base(canvas: Canvas, sizePx: Int, look: IconLook): Int = when (look.fill) {
+        IconFill.FILLED -> {
+            masked(canvas, shapePath(look.shape, sizePx)) { it.drawColor(look.tile) }
+            look.glyph
+        }
+        IconFill.OUTLINE -> {
+            val stroke = sizePx * OUTLINE_SHARE
+            canvas.drawPath(shapePath(look.shape, sizePx, stroke / 2f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                color = look.ink
+            })
+            look.ink
+        }
+        IconFill.BARE -> look.ink
+    }
+
+    /**
+     * The app's monochrome layer in the color the fill calls for. Apps without one are turned to
+     * grayscale and mapped between the theme colors on a filled tile, or drawn as a silhouette
+     * without one, so they sit with the others instead of shouting.
+     */
+    private fun drawThemed(canvas: Canvas, icon: Drawable, sizePx: Int, look: IconLook) {
+        val color = base(canvas, sizePx, look)
+        val mono = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && icon is AdaptiveIconDrawable) icon.monochrome else null
+        val inner = shapePath(look.shape, sizePx)
+        if (mono != null) {
+            mono.mutate().setTint(color)
+            masked(canvas, inner) { drawLayer(it, mono, sizePx, layerScale(look.fill)) }
+            return
+        }
+        val filter = if (look.fill == IconFill.FILLED) toneFilter(look) else PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+        masked(canvas, inner) { c ->
+            if (icon is AdaptiveIconDrawable) {
+                if (look.fill == IconFill.FILLED) icon.background?.let { drawLayer(c, it.mutate().also { d -> d.colorFilter = filter }, sizePx) }
+                icon.foreground?.let { drawLayer(c, it.mutate().also { d -> d.colorFilter = filter }, sizePx, layerScale(look.fill)) }
+            } else {
+                icon.mutate().colorFilter = filter
+                val inset = (sizePx * LEGACY_INSET).toInt()
+                icon.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+                icon.draw(c)
+            }
         }
     }
 
     private fun drawGlyph(canvas: Canvas, app: App, sizePx: Int, look: IconLook) {
-        tile(canvas, sizePx, look.tile)
+        val color = base(canvas, sizePx, look)
         val declared = try {
             launcherApps.getApplicationInfo(app.component.packageName, 0, app.user).category
         } catch (_: PackageManager.NameNotFoundException) {
@@ -138,16 +211,21 @@ class IconCache(context: Context) {
         }
         val category = Categories.classify(app.label, app.component.packageName, declared)
         val glyph = ContextCompat.getDrawable(appContext, category.glyph())?.mutate() ?: return
-        glyph.setTint(look.glyph)
-        val inset = (sizePx * GLYPH_INSET).toInt()
+        glyph.setTint(color)
+        val inset = (sizePx * if (look.fill == IconFill.BARE) BARE_GLYPH_INSET else GLYPH_INSET).toInt()
         glyph.setBounds(inset, inset, sizePx - inset, sizePx - inset)
         glyph.draw(canvas)
     }
 
+    /** Without a tile around it, the icon grows a little to keep the same weight. */
+    private fun layerScale(fill: IconFill) = if (fill == IconFill.BARE) BARE_SCALE else 1f
+
     /** Adaptive layers are 108 dp across but only the central 72 dp is meant to be seen. */
-    private fun drawLayer(canvas: Canvas, layer: Drawable, sizePx: Int) {
-        val overflow = (sizePx * LAYER_OVERFLOW).toInt()
-        layer.setBounds(-overflow, -overflow, sizePx + overflow, sizePx + overflow)
+    private fun drawLayer(canvas: Canvas, layer: Drawable, sizePx: Int, scale: Float = 1f) {
+        val extent = sizePx * (1 + 2 * LAYER_OVERFLOW) * scale
+        val start = ((sizePx - extent) / 2f).toInt()
+        val end = (start + extent).toInt()
+        layer.setBounds(start, start, end, end)
         layer.draw(canvas)
     }
 
@@ -168,6 +246,10 @@ class IconCache(context: Context) {
         /** (108 - 72) / 2 / 72 */
         const val LAYER_OVERFLOW = 0.25f
         const val GLYPH_INSET = 0.24f
+        const val BARE_GLYPH_INSET = 0.12f
+        const val BARE_SCALE = 1.3f
+        /** Outline thickness as a share of the icon's size. */
+        const val OUTLINE_SHARE = 0.06f
         const val LEGACY_INSET = 0.12f
         const val LUMA_R = 0.2126f
         const val LUMA_G = 0.7152f

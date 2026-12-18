@@ -1,6 +1,8 @@
 package io.github.prop4n.cascade.settings
 
 import io.github.prop4n.cascade.core.KeyValueStore
+import io.github.prop4n.cascade.icons.IconFill
+import io.github.prop4n.cascade.icons.IconShape
 import io.github.prop4n.cascade.media.PlayerPosition
 import io.github.prop4n.cascade.media.PlayerStyle
 
@@ -61,6 +63,14 @@ class Prefs(private val store: KeyValueStore) {
     var iconStyle: IconStyle
         get() = enumOf(KEY_ICON_STYLE, IconStyle.ORIGINAL)
         set(value) = store.put(KEY_ICON_STYLE, value.name)
+
+    var iconShape: IconShape
+        get() = enumOf(KEY_ICON_SHAPE, IconShape.CIRCLE)
+        set(value) = store.put(KEY_ICON_SHAPE, value.name)
+
+    var iconFill: IconFill
+        get() = enumOf(KEY_ICON_FILL, IconFill.FILLED)
+        set(value) = store.put(KEY_ICON_FILL, value.name)
 
     var showWave: Boolean
         get() = flag(KEY_WAVE, true)
@@ -160,6 +170,8 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_PLAYER_POSITION = "player_position"
         private const val KEY_NOTIFICATION_CONTENT = "notification_content"
         private const val KEY_ICON_STYLE = "icon_style"
+        private const val KEY_ICON_SHAPE = "icon_shape"
+        private const val KEY_ICON_FILL = "icon_fill"
         private const val KEY_WAVE = "show_wave"
         private const val KEY_STATUS_BAR = "show_status_bar"
         private const val KEY_CLOCK = "show_clock"

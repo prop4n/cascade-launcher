@@ -125,4 +125,11 @@ class PrefsTest {
         assertEquals(io.github.prop4n.cascade.media.PlayerStyle.SIMPLE, prefs.playerStyle)
         assertEquals(io.github.prop4n.cascade.media.PlayerPosition.IN_ROW, prefs.playerPosition)
     }
+
+    @Test
+    fun iconsStartAsFilledCircles() {
+        val prefs = Prefs(MemoryStore())
+        assertEquals(io.github.prop4n.cascade.icons.IconShape.CIRCLE, prefs.iconShape)
+        assertEquals(io.github.prop4n.cascade.icons.IconFill.FILLED, prefs.iconFill)
+    }
 }

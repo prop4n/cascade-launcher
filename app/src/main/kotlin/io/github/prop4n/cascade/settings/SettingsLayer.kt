@@ -16,6 +16,8 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.prop4n.cascade.R
+import io.github.prop4n.cascade.icons.IconFill
+import io.github.prop4n.cascade.icons.IconShape
 import io.github.prop4n.cascade.media.PlayerPosition
 import io.github.prop4n.cascade.media.PlayerStyle
 import io.github.prop4n.cascade.notifications.NotificationStore
@@ -161,6 +163,7 @@ class SettingsLayer(
     /** A page of the panel; null is the list of categories. */
     private enum class Page(val title: Int, val icon: Int) {
         LOOK(R.string.page_look, R.drawable.ic_look),
+        ICONS(R.string.page_icons, R.drawable.ic_cat_app),
         LAYOUT(R.string.page_layout, R.drawable.ic_layout),
         HOME(R.string.page_home, R.drawable.ic_home),
         PLAYER(R.string.page_player, R.drawable.ic_play),
@@ -218,6 +221,7 @@ class SettingsLayer(
                     addView(pageTitle(current))
                     when (current) {
                         Page.LOOK -> lookPage(palette)
+                        Page.ICONS -> iconsPage(palette)
                         Page.LAYOUT -> layoutPage(palette)
                         Page.HOME -> homePage(palette)
                         Page.PLAYER -> playerPage(palette)
@@ -299,7 +303,16 @@ class SettingsLayer(
     private fun summary(target: Page): String {
         fun s(res: Int) = context.getString(res)
         return when (target) {
-            Page.LOOK -> listOf(s(themeName(prefs.theme)), s(toneName(prefs.textTone)), s(iconStyleName(prefs.iconStyle)))
+            Page.LOOK -> listOf(s(themeName(prefs.theme)), s(toneName(prefs.textTone)))
+            Page.ICONS -> if (!prefs.showIcons) {
+                listOf(s(R.string.summary_off))
+            } else {
+                listOfNotNull(
+                    s(iconStyleName(prefs.iconStyle)),
+                    s(shapeName(prefs.iconShape)),
+                    s(fillName(prefs.iconFill)).takeIf { prefs.iconStyle != IconStyle.ORIGINAL },
+                )
+            }
             Page.LAYOUT -> listOf(s(positionName(prefs.favoritesPosition)), s(sizeName(prefs.labelSize)), context.getString(R.string.value_dp, prefs.sideMarginDp))
             Page.HOME -> listOfNotNull(
                 s(R.string.pref_clock).takeIf { prefs.showClock },
@@ -344,12 +357,37 @@ class SettingsLayer(
             R.string.tone_light to TextTone.LIGHT,
             R.string.tone_dark to TextTone.DARK,
         ), prefs.textTone) { prefs.textTone = it })
-        section(R.string.pref_icon_style, choice(palette, listOf(
-            R.string.icons_original to IconStyle.ORIGINAL,
-            R.string.icons_themed to IconStyle.THEMED,
-            R.string.icons_glyphs to IconStyle.GLYPHS,
-        ), prefs.iconStyle) { prefs.iconStyle = it })
+    }
+
+    private fun LinearLayout.iconsPage(palette: Palette) {
         addView(switches(palette, R.string.pref_icons to (prefs.showIcons to { v: Boolean -> prefs.showIcons = v })))
+        section(R.string.pref_icon_style, choice(palette, IconStyle.entries.map { iconStyleName(it) to it }, prefs.iconStyle) {
+            val fillMattered = prefs.iconStyle != IconStyle.ORIGINAL
+            prefs.iconStyle = it
+            // The fill only applies to themed icons and glyphs: show or hide it.
+            if (fillMattered != (it != IconStyle.ORIGINAL)) post { fillPanel() }
+        })
+        section(R.string.pref_icon_shape, choice(palette, IconShape.entries.map { shapeName(it) to it }, prefs.iconShape) {
+            prefs.iconShape = it
+        })
+        if (prefs.iconStyle != IconStyle.ORIGINAL) {
+            section(R.string.pref_icon_fill, choice(palette, IconFill.entries.map { fillName(it) to it }, prefs.iconFill) {
+                prefs.iconFill = it
+            })
+        }
+    }
+
+    private fun shapeName(shape: IconShape) = when (shape) {
+        IconShape.CIRCLE -> R.string.shape_circle
+        IconShape.SQUIRCLE -> R.string.shape_squircle
+        IconShape.ROUNDED -> R.string.shape_rounded
+        IconShape.SQUARE -> R.string.shape_square
+    }
+
+    private fun fillName(fill: IconFill) = when (fill) {
+        IconFill.FILLED -> R.string.fill_filled
+        IconFill.OUTLINE -> R.string.fill_outline
+        IconFill.BARE -> R.string.fill_bare
     }
 
     private fun LinearLayout.layoutPage(palette: Palette) {
