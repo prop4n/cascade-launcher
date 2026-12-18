@@ -283,14 +283,14 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             }
             params.topMargin = bars.top + dp(if (clockShown) LIST_TOP_DP else LIST_TOP_BARE_DP)
             params.bottomMargin = bars.bottom + dp(20)
-            list.setPadding(dp(SIDE_DP - 8), 0, dp(LIST_END_DP), 0)
+            list.setPadding(dp(SIDE_DP - 16), 0, dp(LIST_END_DP), 0)
             manager.stackFromEnd = prefs.favoritesPosition == FavoritesPosition.BOTTOM
         } else {
             params.height = ViewGroup.LayoutParams.MATCH_PARENT
             params.gravity = Gravity.TOP
             params.topMargin = 0
             params.bottomMargin = 0
-            list.setPadding(dp(SIDE_DP - 8), bars.top + dp(LETTER_TOP_DP), dp(LIST_END_DP), bars.bottom + dp(20))
+            list.setPadding(dp(SIDE_DP - 16), bars.top + dp(LETTER_TOP_DP), dp(LIST_END_DP), bars.bottom + dp(20))
             manager.stackFromEnd = true
         }
         list.layoutParams = params

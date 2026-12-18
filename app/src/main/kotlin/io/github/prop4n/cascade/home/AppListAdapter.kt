@@ -112,6 +112,8 @@ class AppListAdapter(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = context.dp(ROW_DP)
+            // Every row keeps the same inner margin, so a highlighted row lines up with the others.
+            setPadding(context.dp(ROW_INSET_DP), 0, context.dp(ROW_INSET_DP), 0)
             addView(icon, LayoutParams(iconSize, iconSize).apply { marginEnd = context.dp(18) })
             addView(label, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
@@ -139,7 +141,6 @@ class AppListAdapter(
             val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Ink.TEXT) }
             val fill = if (highlighted) GradientDrawable().apply { cornerRadius = radius; setColor(highlight) } else null
             background = RippleDrawable(ColorStateList.valueOf(Ink.PRESSED), fill, mask)
-            setPadding(if (highlighted) context.dp(8) else 0, 0, 0, 0)
             label.text = app.label
             label.textSize = labelSp
             label.onWallpaper(ink)
@@ -162,5 +163,6 @@ class AppListAdapter(
         const val ROW_DP = 60
         const val DEFAULT_LABEL_SP = 22f
         const val ICON_FADE_MS = 120L
+        const val ROW_INSET_DP = 8
     }
 }
