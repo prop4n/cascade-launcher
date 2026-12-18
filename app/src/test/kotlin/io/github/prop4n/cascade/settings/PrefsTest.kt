@@ -24,6 +24,9 @@ class PrefsTest {
         assertEquals(SearchGesture.SWIPE_DOWN, prefs.searchGesture)
         assertEquals(LabelSize.MEDIUM, prefs.labelSize)
         assertTrue(prefs.showIcons)
+        assertEquals(IconStyle.ORIGINAL, prefs.iconStyle)
+        assertTrue(prefs.showWave)
+        assertTrue(prefs.showStatusBar)
         assertTrue(prefs.showClock)
         assertTrue(prefs.showDate)
         assertTrue(prefs.waveHaptics)
@@ -39,6 +42,9 @@ class PrefsTest {
             searchGesture = SearchGesture.SWIPE_UP
             labelSize = LabelSize.LARGE
             showIcons = false
+            iconStyle = IconStyle.GLYPHS
+            showWave = false
+            showStatusBar = false
             showClock = false
             showDate = false
             waveHaptics = false
@@ -50,6 +56,9 @@ class PrefsTest {
         assertEquals(SearchGesture.SWIPE_UP, reloaded.searchGesture)
         assertEquals(LabelSize.LARGE, reloaded.labelSize)
         assertFalse(reloaded.showIcons)
+        assertEquals(IconStyle.GLYPHS, reloaded.iconStyle)
+        assertFalse(reloaded.showWave)
+        assertFalse(reloaded.showStatusBar)
         assertFalse(reloaded.showClock)
         assertFalse(reloaded.showDate)
         assertFalse(reloaded.waveHaptics)

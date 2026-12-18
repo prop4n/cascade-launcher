@@ -11,6 +11,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.App
 import io.github.prop4n.cascade.apps.IconCache
 import io.github.prop4n.cascade.ui.Ink
@@ -33,7 +34,17 @@ class AppListAdapter(
         data class Hint(val text: String) : Item
     }
 
-    private var items: List<Item> = emptyList()
+    private var items: MutableList<Item> = mutableListOf()
+
+    /** While true, pinned rows show a handle and can be dragged; taps do nothing. */
+    var reordering = false
+        set(value) {
+            field = value
+            notifyDataSetChanged()
+        }
+
+    /** Called when a row's handle is touched, to hand the row to the drag helper. */
+    var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
     private var ink = WallpaperInk.LIGHT
     private var labelSp = DEFAULT_LABEL_SP
     private var showIcons = true
@@ -49,9 +60,16 @@ class AppListAdapter(
     }
 
     fun submit(newItems: List<Item>) {
-        items = newItems
+        items = newItems.toMutableList()
         notifyDataSetChanged()
     }
+
+    fun move(from: Int, to: Int) {
+        items.add(to, items.removeAt(from))
+        notifyItemMoved(from, to)
+    }
+
+    fun isEntry(position: Int) = items.getOrNull(position) is Item.Entry
 
     override fun getItemCount() = items.size
 
@@ -94,7 +112,7 @@ class AppListAdapter(
                 text = item.text
                 onWallpaper(ink, muted = true)
             }
-            is Item.Entry -> (holder.itemView as EntryRow).bind(item.app, item.highlighted)
+            is Item.Entry -> (holder.itemView as EntryRow).bind(item.app, item.highlighted, holder)
         }
     }
 
@@ -102,6 +120,11 @@ class AppListAdapter(
 
         private val iconSize = context.dp(ICON_DP)
         private val icon = ImageView(context)
+        private val handle = ImageView(context).apply {
+            setImageResource(R.drawable.ic_drag)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = context.getString(R.string.action_reorder)
+        }
         private val label = TextView(context).apply {
             typeface = Type.medium
             setSingleLine()
@@ -116,6 +139,7 @@ class AppListAdapter(
             setPadding(context.dp(ROW_INSET_DP), 0, context.dp(ROW_INSET_DP), 0)
             addView(icon, LayoutParams(iconSize, iconSize).apply { marginEnd = context.dp(18) })
             addView(label, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(handle, LayoutParams(context.dp(HANDLE_DP), context.dp(HANDLE_DP)))
         }
 
         /** The app this row shows now; an icon that arrives late for another app is dropped. */
@@ -136,7 +160,14 @@ class AppListAdapter(
             }
         }
 
-        fun bind(app: App, highlighted: Boolean) {
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        fun bind(app: App, highlighted: Boolean, holder: RecyclerView.ViewHolder) {
+            handle.visibility = if (reordering) VISIBLE else GONE
+            handle.setColorFilter(ink.muted)
+            handle.setOnTouchListener { _, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) onStartDrag?.invoke(holder)
+                false
+            }
             val radius = context.dp(18).toFloat()
             val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Ink.TEXT) }
             val fill = if (highlighted) GradientDrawable().apply { cornerRadius = radius; setColor(highlight) } else null
@@ -147,10 +178,10 @@ class AppListAdapter(
             icon.visibility = if (showIcons) VISIBLE else GONE
             boundKey = app.key
             if (showIcons) showIcon(app) else icon.setImageDrawable(null)
-            setOnClickListener { onOpen(app, this) }
+            setOnClickListener { if (!reordering) onOpen(app, this) }
             setOnLongClickListener {
-                onHold(app, this)
-                true
+                if (!reordering) onHold(app, this)
+                !reordering
             }
         }
     }
@@ -164,5 +195,6 @@ class AppListAdapter(
         const val DEFAULT_LABEL_SP = 22f
         const val ICON_FADE_MS = 120L
         const val ROW_INSET_DP = 8
+        const val HANDLE_DP = 44
     }
 }

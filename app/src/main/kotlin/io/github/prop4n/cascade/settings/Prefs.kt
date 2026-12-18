@@ -11,6 +11,18 @@ enum class ThemeChoice { WALLPAPER, GRAPHITE, MIDNIGHT, FOREST, SAND, ROSE }
 /** Where the pinned apps sit on the home screen. */
 enum class FavoritesPosition { TOP, MIDDLE, BOTTOM }
 
+/** How app icons are drawn. */
+enum class IconStyle {
+    /** The app's own icon. */
+    ORIGINAL,
+
+    /** The app's single-color icon on a tile in the theme's colors. */
+    THEMED,
+
+    /** A generic glyph for the app's kind (bank, music, maps...) on the same tile. */
+    GLYPHS,
+}
+
 /** The swipe that opens search. */
 enum class SearchGesture { SWIPE_DOWN, SWIPE_UP }
 
@@ -44,6 +56,18 @@ class Prefs(private val store: KeyValueStore) {
         get() = flag(KEY_ICONS, true)
         set(value) = store.put(KEY_ICONS, value.toString())
 
+    var iconStyle: IconStyle
+        get() = enumOf(KEY_ICON_STYLE, IconStyle.ORIGINAL)
+        set(value) = store.put(KEY_ICON_STYLE, value.name)
+
+    var showWave: Boolean
+        get() = flag(KEY_WAVE, true)
+        set(value) = store.put(KEY_WAVE, value.toString())
+
+    var showStatusBar: Boolean
+        get() = flag(KEY_STATUS_BAR, true)
+        set(value) = store.put(KEY_STATUS_BAR, value.toString())
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -71,6 +95,9 @@ class Prefs(private val store: KeyValueStore) {
         const val KEY_SEARCH = "search_gesture"
         const val KEY_LABEL_SIZE = "label_size"
         const val KEY_ICONS = "show_icons"
+        const val KEY_ICON_STYLE = "icon_style"
+        const val KEY_WAVE = "show_wave"
+        const val KEY_STATUS_BAR = "show_status_bar"
         const val KEY_CLOCK = "show_clock"
         const val KEY_DATE = "show_date"
         const val KEY_HAPTICS = "wave_haptics"

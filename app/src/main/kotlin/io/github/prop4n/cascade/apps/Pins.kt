@@ -23,6 +23,14 @@ class Pins(private val store: KeyValueStore) {
         if (key in current) save(current - key)
     }
 
+    /** Moves the pin at [from] to [to], shifting the ones in between. Out-of-range moves are ignored. */
+    fun move(from: Int, to: Int) {
+        val current = keys.toMutableList()
+        if (from !in current.indices || to !in current.indices || from == to) return
+        current.add(to, current.removeAt(from))
+        save(current)
+    }
+
     private fun save(keys: List<String>) = store.put(KEY, keys.joinToString(SEPARATOR))
 
     companion object {

@@ -39,4 +39,12 @@
     <string name="pref_search_gesture">Search opens with</string>
     <string name="gesture_down">Swipe down</string>
     <string name="gesture_up">Swipe up</string>
+    <string name="action_reorder">Reorder favorites</string>
+    <string name="done">Done</string>
+    <string name="pref_icon_style">Icons</string>
+    <string name="icons_original">Original</string>
+    <string name="icons_themed">Themed</string>
+    <string name="icons_glyphs">Glyphs</string>
+    <string name="pref_wave">Alphabet wave</string>
+    <string name="pref_status_bar">Status bar</string>
 </resources>

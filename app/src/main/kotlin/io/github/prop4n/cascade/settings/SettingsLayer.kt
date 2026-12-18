@@ -187,6 +187,11 @@ class SettingsLayer(
                 R.string.size_medium to LabelSize.MEDIUM,
                 R.string.size_large to LabelSize.LARGE,
             ), prefs.labelSize) { prefs.labelSize = it })
+            section(R.string.pref_icon_style, choice(palette, listOf(
+                R.string.icons_original to IconStyle.ORIGINAL,
+                R.string.icons_themed to IconStyle.THEMED,
+                R.string.icons_glyphs to IconStyle.GLYPHS,
+            ), prefs.iconStyle) { prefs.iconStyle = it })
             section(R.string.pref_search_gesture, choice(palette, listOf(
                 R.string.gesture_down to SearchGesture.SWIPE_DOWN,
                 R.string.gesture_up to SearchGesture.SWIPE_UP,
@@ -254,6 +259,8 @@ class SettingsLayer(
         orientation = LinearLayout.VERTICAL
         setPadding(0, context.dp(18), 0, 0)
         addView(switchRow(palette, R.string.pref_icons, prefs.showIcons) { prefs.showIcons = it })
+        addView(switchRow(palette, R.string.pref_wave, prefs.showWave) { prefs.showWave = it })
+        addView(switchRow(palette, R.string.pref_status_bar, prefs.showStatusBar) { prefs.showStatusBar = it })
         addView(switchRow(palette, R.string.pref_clock, prefs.showClock) { prefs.showClock = it })
         addView(switchRow(palette, R.string.pref_date, prefs.showDate) { prefs.showDate = it })
         addView(switchRow(palette, R.string.pref_haptics, prefs.waveHaptics) { prefs.waveHaptics = it })

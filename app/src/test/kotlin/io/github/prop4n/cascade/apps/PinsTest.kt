@@ -56,4 +56,24 @@ class PinsTest {
         assertTrue("0/b" in pins)
         assertFalse("0/a" in pins)
     }
+
+    @Test
+    fun aPinCanBeMovedUpOrDownAndTheOrderIsKept() {
+        val store = MemoryStore()
+        val pins = Pins(store)
+        listOf("0/a", "0/b", "0/c", "0/d").forEach { pins.pin(it) }
+        pins.move(from = 3, to = 0)
+        assertEquals(listOf("0/d", "0/a", "0/b", "0/c"), Pins(store).keys)
+        pins.move(from = 1, to = 3)
+        assertEquals(listOf("0/d", "0/b", "0/c", "0/a"), Pins(store).keys)
+    }
+
+    @Test
+    fun movesOutsideTheListChangeNothing() {
+        val pins = Pins(MemoryStore())
+        listOf("0/a", "0/b").forEach { pins.pin(it) }
+        pins.move(from = 0, to = 5)
+        pins.move(from = -1, to = 0)
+        assertEquals(listOf("0/a", "0/b"), pins.keys)
+    }
 }

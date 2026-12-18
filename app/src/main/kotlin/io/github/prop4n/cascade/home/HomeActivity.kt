@@ -20,6 +20,11 @@ import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.Toast
 import androidx.core.graphics.Insets
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.recyclerview.widget.DefaultItemAnimator
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.github.prop4n.cascade.R
@@ -28,6 +33,7 @@ import io.github.prop4n.cascade.apps.AppCatalog
 import io.github.prop4n.cascade.apps.IconCache
 import io.github.prop4n.cascade.apps.Pins
 import io.github.prop4n.cascade.core.PreferenceStore
+import io.github.prop4n.cascade.icons.IconLook
 import io.github.prop4n.cascade.index.Sections
 import io.github.prop4n.cascade.search.SearchLayer
 import io.github.prop4n.cascade.settings.FavoritesPosition
@@ -36,6 +42,7 @@ import io.github.prop4n.cascade.settings.SearchGesture
 import io.github.prop4n.cascade.settings.SettingsLayer
 import io.github.prop4n.cascade.ui.Look
 import io.github.prop4n.cascade.ui.Type
+import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.ui.WallpaperLook
 import io.github.prop4n.cascade.ui.WallpaperReader
 import io.github.prop4n.cascade.ui.dp
@@ -76,6 +83,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private var sections: Map<Char, List<App>> = emptyMap()
     private var mode: Mode = Mode.Pinned
     private var bars: Insets = Insets.NONE
+    private var reordering = false
+    private var donePill: android.widget.TextView? = null
+    private lateinit var dragHelper: ItemTouchHelper
     private var wallpaper = WallpaperLook(null, false)
     private val wallpaperListener = WallpaperManager.OnColorsChangedListener { _, _ ->
         wallpaper = WallpaperReader.read(this)
@@ -107,6 +117,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             overScrollMode = View.OVER_SCROLL_NEVER
             onEmptyTap(longPress = ::showHomeMenu, tap = ::showPinned)
         }
+        dragHelper = ItemTouchHelper(ReorderCallback()).also { it.attachToRecyclerView(list) }
+        adapter.onStartDrag = { dragHelper.startDrag(it) }
         clock = clockBlock()
         wave = WaveIndexView(this).also { it.listener = this }
 
@@ -166,6 +178,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         sheet.dismiss()
         search.close(animated = false)
         settings.close(animated = false)
+        stopReordering()
         if (mode != Mode.Pinned) {
             mode = Mode.Pinned
             render()
@@ -184,6 +197,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     override fun onBackPressed() {
         when {
             sheet.isShowing -> sheet.dismiss()
+            reordering -> stopReordering()
             settings.isOpen -> settings.close()
             search.isOpen -> search.close()
             else -> showPinned()
@@ -195,7 +209,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
      * gesture while it still has something to scroll in that direction.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (search.isOpen || sheet.isShowing || settings.isOpen) return super.dispatchTouchEvent(event)
+        if (search.isOpen || sheet.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -235,6 +249,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     /** Reads every preference back and restyles the screen; called live from the settings. */
     private fun applyPrefs() {
         val look = look()
+        icons.look = IconLook(prefs.iconStyle, look.palette.accent, look.palette.onAccent)
         adapter.restyle(look.ink, prefs.labelSize.sp, prefs.showIcons, look.palette.highlight)
         search.setLook(look.palette, prefs.labelSize.sp, prefs.showIcons)
         wave.ink = look.ink
@@ -243,6 +258,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         clockDate.onWallpaper(look.ink, muted = true)
         clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
         clockDate.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
+        wave.visibility = if (prefs.showWave && !reordering) View.VISIBLE else View.GONE
+        applyStatusBar(look.ink)
         render()
     }
 
@@ -296,6 +313,21 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         list.layoutParams = params
     }
 
+    /**
+     * The status bar can be hidden on the home screen; a swipe from the top edge brings it back
+     * for a few seconds. Its icons follow the tone of the text on the wallpaper.
+     */
+    private fun applyStatusBar(ink: WallpaperInk) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.isAppearanceLightStatusBars = ink == WallpaperInk.DARK
+        if (prefs.showStatusBar) {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
     /** While search is open the home screen fades out entirely, so nothing shows through it. */
     private fun stepBack(searching: Boolean) {
         val homeAlpha = if (searching) 0f else 1f
@@ -333,6 +365,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                     if (pins.pin(app.key)) render() else toast(R.string.home_full)
                 })
             }
+            if (pinned && pins.keys.size > 1) {
+                add(ActionSheet.Action(R.drawable.ic_drag, getString(R.string.action_reorder)) { startReordering() })
+            }
             add(ActionSheet.Action(R.drawable.ic_info, getString(R.string.action_info)) {
                 catalog.showDetails(app, row.boundsOnScreen())
             })
@@ -347,13 +382,104 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     /** Long-press on the wallpaper: the launcher's own menu. */
     private fun showHomeMenu() {
-        if (mode != Mode.Pinned || settings.isOpen) return
+        if (mode != Mode.Pinned || settings.isOpen || reordering) return
         sheet.show(getString(R.string.app_name), null, listOf(
             ActionSheet.Action(R.drawable.ic_tune, getString(R.string.action_settings)) { settings.open() },
             ActionSheet.Action(R.drawable.ic_wallpaper, getString(R.string.action_wallpaper)) {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), getString(R.string.action_wallpaper)))
             },
         ), look().palette)
+    }
+
+    /** The pinned apps get handles and can be dragged into a new order; a pill ends it. */
+    private fun startReordering() {
+        if (reordering) return
+        if (mode != Mode.Pinned) {
+            mode = Mode.Pinned
+            render()
+        }
+        reordering = true
+        list.itemAnimator = DefaultItemAnimator()
+        adapter.reordering = true
+        wave.visibility = View.GONE
+        clock.animate().alpha(REORDER_CLOCK_ALPHA).setDuration(CLOCK_FADE_MS).start()
+        val pill = donePill ?: doneButton().also {
+            donePill = it
+            root.addView(it, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ))
+        }
+        val palette = look().palette
+        pill.setTextColor(palette.onAccent)
+        (pill.background as android.graphics.drawable.GradientDrawable).setColor(palette.accent)
+        (pill.layoutParams as FrameLayout.LayoutParams).bottomMargin = bars.bottom + dp(16)
+        pill.visibility = View.VISIBLE
+        pill.alpha = 0f
+        pill.translationY = dp(24).toFloat()
+        pill.animate().alpha(1f).translationY(0f).setDuration(CLOCK_FADE_MS).start()
+    }
+
+    private fun stopReordering() {
+        if (!reordering) return
+        reordering = false
+        adapter.reordering = false
+        list.itemAnimator = null
+        wave.visibility = if (prefs.showWave) View.VISIBLE else View.GONE
+        clock.animate().alpha(1f).setDuration(CLOCK_FADE_MS).start()
+        donePill?.let { pill ->
+            pill.animate().alpha(0f).translationY(dp(24).toFloat()).setDuration(CLOCK_FADE_MS)
+                .withEndAction { pill.visibility = View.GONE }.start()
+        }
+        render()
+    }
+
+    private fun doneButton() = android.widget.TextView(this).apply {
+        setText(R.string.done)
+        textSize = 16f
+        typeface = Type.medium
+        gravity = Gravity.CENTER
+        setPadding(dp(32), dp(14), dp(32), dp(14))
+        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(26).toFloat() }
+        setOnClickListener { stopReordering() }
+    }
+
+    /** Drags pinned rows up and down while reordering; every drop is saved at once. */
+    private inner class ReorderCallback : ItemTouchHelper.Callback() {
+
+        override fun getMovementFlags(recyclerView: RecyclerView, holder: RecyclerView.ViewHolder): Int =
+            if (reordering && adapter.isEntry(holder.bindingAdapterPosition)) {
+                makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0)
+            } else {
+                0
+            }
+
+        override fun onMove(recyclerView: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder): Boolean {
+            val a = from.bindingAdapterPosition
+            val b = to.bindingAdapterPosition
+            adapter.move(a, b)
+            pins.move(a, b)
+            from.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            return true
+        }
+
+        override fun onSwiped(holder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+        override fun isLongPressDragEnabled() = reordering
+
+        override fun onSelectedChanged(holder: RecyclerView.ViewHolder?, actionState: Int) {
+            super.onSelectedChanged(holder, actionState)
+            if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && holder != null) {
+                holder.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                holder.itemView.animate().scaleX(LIFT_SCALE).scaleY(LIFT_SCALE).setDuration(LIFT_MS).start()
+            }
+        }
+
+        override fun clearView(recyclerView: RecyclerView, holder: RecyclerView.ViewHolder) {
+            super.clearView(recyclerView, holder)
+            holder.itemView.animate().scaleX(1f).scaleY(1f).setDuration(LIFT_MS).start()
+        }
     }
 
     private fun clockBlock(): LinearLayout {
@@ -395,6 +521,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val PULL_DP = 56
         const val FADE_EDGE_DP = 56
         const val CLOCK_FADE_MS = 180L
+        const val REORDER_CLOCK_ALPHA = 0.35f
+        const val LIFT_SCALE = 1.04f
+        const val LIFT_MS = 120L
         const val FADE_OUT_MS = 90L
         const val FADE_IN_MS = 170L
     }
