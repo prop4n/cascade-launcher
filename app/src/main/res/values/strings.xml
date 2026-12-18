@@ -10,4 +10,24 @@
     <string name="search_empty">Type a name to find an app</string>
     <string name="search_none">No app matches “%1$s”</string>
     <string name="home_full">Your home screen is full</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_wallpaper">Wallpaper</string>
+    <string name="settings_title">Settings</string>
+    <string name="back">Back</string>
+    <string name="group_look">Look</string>
+    <string name="group_clock">Clock</string>
+    <string name="group_wave">Alphabet wave</string>
+    <string name="pref_text_tone">Text on the wallpaper</string>
+    <string name="tone_light">Light</string>
+    <string name="tone_dark">Dark</string>
+    <string name="pref_label_size">App name size</string>
+    <string name="size_small">Small</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="pref_icons">App icons</string>
+    <string name="pref_clock">Time</string>
+    <string name="pref_date">Date</string>
+    <string name="pref_haptics">Haptic ticks</string>
+    <string name="pref_haptics_hint">A light tap in the hand at each letter</string>
+    <string name="about_line">Cascade %1$s · Free software under the GPL-3.0</string>
 </resources>

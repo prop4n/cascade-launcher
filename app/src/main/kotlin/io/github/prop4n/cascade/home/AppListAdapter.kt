@@ -15,6 +15,7 @@ import io.github.prop4n.cascade.apps.App
 import io.github.prop4n.cascade.apps.IconCache
 import io.github.prop4n.cascade.ui.Ink
 import io.github.prop4n.cascade.ui.Type
+import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.ui.dp
 import io.github.prop4n.cascade.ui.onWallpaper
 
@@ -33,6 +34,17 @@ class AppListAdapter(
     }
 
     private var items: List<Item> = emptyList()
+    private var ink = WallpaperInk.LIGHT
+    private var labelSp = DEFAULT_LABEL_SP
+    private var showIcons = true
+
+    /** Applies the user's look to every row. */
+    fun restyle(ink: WallpaperInk, labelSp: Float, showIcons: Boolean) {
+        this.ink = ink
+        this.labelSp = labelSp
+        this.showIcons = showIcons
+        notifyDataSetChanged()
+    }
 
     fun submit(newItems: List<Item>) {
         items = newItems
@@ -55,13 +67,11 @@ class AppListAdapter(
                 textSize = 56f
                 includeFontPadding = false
                 setPadding(0, 0, 0, context.dp(10))
-                onWallpaper()
             }
             HINT -> TextView(context).apply {
                 typeface = Type.regular
                 textSize = 15f
                 setLineSpacing(context.dp(4).toFloat(), 1f)
-                onWallpaper(Ink.TEXT_MUTED)
             }
             else -> EntryRow(context)
         }
@@ -74,8 +84,14 @@ class AppListAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
-            is Item.Heading -> (holder.itemView as TextView).text = item.letter.toString()
-            is Item.Hint -> (holder.itemView as TextView).text = item.text
+            is Item.Heading -> (holder.itemView as TextView).apply {
+                text = item.letter.toString()
+                onWallpaper(ink)
+            }
+            is Item.Hint -> (holder.itemView as TextView).apply {
+                text = item.text
+                onWallpaper(ink, muted = true)
+            }
             is Item.Entry -> (holder.itemView as EntryRow).bind(item.app, item.highlighted)
         }
     }
@@ -86,10 +102,8 @@ class AppListAdapter(
         private val icon = ImageView(context)
         private val label = TextView(context).apply {
             typeface = Type.medium
-            textSize = 22f
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
-            onWallpaper()
         }
 
         init {
@@ -107,7 +121,10 @@ class AppListAdapter(
             background = RippleDrawable(ColorStateList.valueOf(Ink.PRESSED), fill, mask)
             setPadding(if (highlighted) context.dp(8) else 0, 0, 0, 0)
             label.text = app.label
-            icon.setImageBitmap(icons.get(app, iconSize))
+            label.textSize = labelSp
+            label.onWallpaper(ink)
+            icon.visibility = if (showIcons) VISIBLE else GONE
+            icon.setImageBitmap(if (showIcons) icons.get(app, iconSize) else null)
             setOnClickListener { onOpen(app, this) }
             setOnLongClickListener {
                 onHold(app, this)
@@ -122,5 +139,6 @@ class AppListAdapter(
         const val HINT = 2
         const val ICON_DP = 40
         const val ROW_DP = 60
+        const val DEFAULT_LABEL_SP = 22f
     }
 }

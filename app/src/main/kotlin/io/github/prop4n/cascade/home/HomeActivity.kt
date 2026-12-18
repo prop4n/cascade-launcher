@@ -26,7 +26,10 @@ import io.github.prop4n.cascade.apps.Pins
 import io.github.prop4n.cascade.core.PreferenceStore
 import io.github.prop4n.cascade.index.Sections
 import io.github.prop4n.cascade.search.SearchLayer
-import io.github.prop4n.cascade.ui.Ink
+import io.github.prop4n.cascade.settings.Prefs
+import io.github.prop4n.cascade.settings.SettingsActivity
+import io.github.prop4n.cascade.settings.TextTone
+import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.ui.Type
 import io.github.prop4n.cascade.ui.dp
 import io.github.prop4n.cascade.ui.onSystemBars
@@ -49,10 +52,13 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private lateinit var catalog: AppCatalog
     private lateinit var pins: Pins
+    private lateinit var prefs: Prefs
     private lateinit var icons: IconCache
     private lateinit var adapter: AppListAdapter
     private lateinit var list: RecyclerView
     private lateinit var clock: LinearLayout
+    private lateinit var clockTime: TextClock
+    private lateinit var clockDate: TextClock
     private lateinit var wave: WaveIndexView
     private lateinit var sheet: ActionSheet
     private lateinit var search: SearchLayer
@@ -71,6 +77,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         super.onCreate(savedInstanceState)
         catalog = AppCatalog(this)
         pins = Pins(PreferenceStore(this, "home"))
+        prefs = Prefs(PreferenceStore(this, SettingsActivity.PREFS_FILE))
         icons = IconCache(this)
         adapter = AppListAdapter(icons, ::open, ::hold)
 
@@ -83,7 +90,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(FADE_EDGE_DP))
             overScrollMode = View.OVER_SCROLL_NEVER
-            onEmptyTap(::showPinned)
+            onEmptyTap(longPress = ::showHomeMenu, tap = ::showPinned)
         }
         clock = clockBlock()
         wave = WaveIndexView(this).also { it.listener = this }
@@ -114,6 +121,24 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     override fun onDestroy() {
         catalog.stop()
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyPrefs()
+    }
+
+    /** Settings are read back every time the home screen comes into view. */
+    private fun applyPrefs() {
+        val ink = if (prefs.textTone == TextTone.DARK) WallpaperInk.DARK else WallpaperInk.LIGHT
+        adapter.restyle(ink, prefs.labelSize.sp, prefs.showIcons)
+        wave.ink = ink
+        wave.haptics = prefs.waveHaptics
+        clockTime.onWallpaper(ink)
+        clockDate.onWallpaper(ink, muted = true)
+        clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
+        clockDate.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
+        fitList()
     }
 
     override fun onStop() {
@@ -203,7 +228,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     /** Below the clock for the pinned apps; a letter takes the whole height, the clock steps aside. */
     private fun fitList() {
-        val top = bars.top + dp(if (mode == Mode.Pinned) LIST_TOP_DP else LETTER_TOP_DP)
+        val clockShown = mode == Mode.Pinned && prefs.showClock
+        val top = bars.top + dp(if (clockShown) LIST_TOP_DP else LETTER_TOP_DP)
         list.setPadding(dp(SIDE_DP - 8), top, dp(LIST_END_DP), bars.bottom + dp(20))
     }
 
@@ -254,23 +280,38 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         sheet.show(app.label, icons.get(app, dp(44)), actions)
     }
 
-    private fun clockBlock() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(TextClock(context).apply {
+    private fun clockBlock(): LinearLayout {
+        clockTime = TextClock(this).apply {
             typeface = Type.light
             textSize = 76f
             includeFontPadding = false
-            onWallpaper()
-        })
-        addView(TextClock(context).apply {
+        }
+        clockDate = TextClock(this).apply {
             val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM")
             format12Hour = pattern
             format24Hour = pattern
             typeface = Type.medium
             textSize = 17f
             setPadding(dp(2), dp(4), 0, 0)
-            onWallpaper(Ink.TEXT_MUTED)
-        })
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(clockTime)
+            addView(clockDate)
+        }
+    }
+
+    /** Long-press on the wallpaper: the launcher's own menu. */
+    private fun showHomeMenu() {
+        if (mode != Mode.Pinned) return
+        sheet.show(getString(R.string.app_name), null, listOf(
+            ActionSheet.Action(R.drawable.ic_tune, getString(R.string.action_settings)) {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            },
+            ActionSheet.Action(R.drawable.ic_wallpaper, getString(R.string.action_wallpaper)) {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), getString(R.string.action_wallpaper)))
+            },
+        ))
     }
 
     private fun View.boundsOnScreen(): Rect {

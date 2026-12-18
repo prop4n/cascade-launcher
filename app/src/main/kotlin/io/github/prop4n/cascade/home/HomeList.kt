@@ -10,12 +10,22 @@ class HomeList(context: Context) : RecyclerView(context) {
     override fun getBottomFadingEdgeStrength(): Float = 0f
 }
 
-/** Runs [action] when the list is tapped where it has no row, as if the wallpaper were tapped. */
-fun RecyclerView.onEmptyTap(action: () -> Unit) {
+/**
+ * Runs [tap] or [longPress] when the list is touched where it has no row, as if the wallpaper
+ * itself were touched.
+ */
+fun RecyclerView.onEmptyTap(longPress: (() -> Unit)? = null, tap: () -> Unit) {
     val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            if (findChildViewUnder(e.x, e.y) == null) action()
+            if (findChildViewUnder(e.x, e.y) == null) tap()
             return false
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            if (longPress != null && findChildViewUnder(e.x, e.y) == null) {
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                longPress()
+            }
         }
     })
     addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {

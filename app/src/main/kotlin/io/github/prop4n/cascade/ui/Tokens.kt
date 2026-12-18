@@ -18,6 +18,9 @@ object Ink {
     const val SCRIM = 0x73000000
     const val SEARCH_SCRIM = 0xC2000000.toInt()
     const val HIGHLIGHT = 0x1AFFFFFF
+    const val PAGE = 0xFF0C0C0D.toInt()
+    const val CONTROL = 0xFF2C2C2F.toInt()
+    const val ON_LIGHT = 0xFF111111.toInt()
 }
 
 object Type {
@@ -30,8 +33,16 @@ fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density + 0.
 
 fun Context.dpf(value: Float): Float = value * resources.displayMetrics.density
 
-/** White text that stays readable on any wallpaper. */
-fun TextView.onWallpaper(color: Int = Ink.TEXT) {
-    setTextColor(color)
-    setShadowLayer(context.dpf(8f), 0f, context.dpf(1f), Ink.SHADOW)
+/** Colors for text drawn straight on the wallpaper: light for dark wallpapers, dark for pale ones. */
+data class WallpaperInk(val text: Int, val muted: Int, val shadow: Int) {
+    companion object {
+        val LIGHT = WallpaperInk(0xFFFFFFFF.toInt(), 0xB8FFFFFF.toInt(), 0x99000000.toInt())
+        val DARK = WallpaperInk(0xFF151515.toInt(), 0xB3151515.toInt(), 0x59FFFFFF)
+    }
+}
+
+/** Text that stays readable on the wallpaper, thanks to a soft shadow in the opposite tone. */
+fun TextView.onWallpaper(ink: WallpaperInk = WallpaperInk.LIGHT, muted: Boolean = false) {
+    setTextColor(if (muted) ink.muted else ink.text)
+    setShadowLayer(context.dpf(8f), 0f, context.dpf(1f), ink.shadow)
 }

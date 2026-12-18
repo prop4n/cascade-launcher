@@ -9,8 +9,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import androidx.core.graphics.ColorUtils
-import io.github.prop4n.cascade.ui.Ink
 import io.github.prop4n.cascade.ui.Type
+import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.ui.dpf
 
 /**
@@ -32,6 +32,15 @@ class WaveIndexView(context: Context) : View(context) {
     }
 
     var listener: Listener? = null
+
+    var ink: WallpaperInk = WallpaperInk.LIGHT
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** Whether each new letter ticks in the hand. */
+    var haptics = true
 
     private var letters: List<Char> = emptyList()
     private var bottomInset = 0
@@ -92,8 +101,8 @@ class WaveIndexView(context: Context) : View(context) {
 
             paint.textSize = restSize * (1f + (MAX_SCALE - 1f) * pull)
             paint.typeface = if (isCurrent) Type.medium else Type.regular
-            paint.color = ColorUtils.blendARGB(Ink.TEXT_MUTED, Ink.TEXT, pull)
-            paint.setShadowLayer(shadow * pull, 0f, 0f, Ink.SHADOW)
+            paint.color = ColorUtils.blendARGB(ink.muted, ink.text, pull)
+            paint.setShadowLayer(shadow * pull, 0f, 0f, ink.shadow)
             val x = restX - reach * pull
             val baseline = cy - (paint.ascent() + paint.descent()) / 2f
             canvas.drawText(letter.toString(), x, baseline, paint)
@@ -129,7 +138,7 @@ class WaveIndexView(context: Context) : View(context) {
         val slot = WaveMath.slotAt(y, bandTop, bandHeight, letters.size)
         if (slot != current && slot >= 0) {
             current = slot
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             listener?.onScrub(letters[slot])
         }
         invalidate()
