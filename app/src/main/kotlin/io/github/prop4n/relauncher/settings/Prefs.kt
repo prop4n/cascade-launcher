@@ -159,6 +159,21 @@ class Prefs(private val store: KeyValueStore) {
         get() = enumOf(KEY_BATTERY, BatteryMode.WHEN_IT_MATTERS)
         set(value) = store.put(KEY_BATTERY, value.name)
 
+    /** Look for a newer release now and then, and offer it. */
+    var autoUpdates: Boolean
+        get() = flag(KEY_AUTO_UPDATES, true)
+        set(value) = store.put(KEY_AUTO_UPDATES, value.toString())
+
+    /** When updates were last looked for, in epoch milliseconds. */
+    var lastUpdateCheck: Long
+        get() = store.get(KEY_LAST_UPDATE_CHECK)?.toLongOrNull() ?: 0L
+        set(value) = store.put(KEY_LAST_UPDATE_CHECK, value.toString())
+
+    /** Whether reLauncher already asked to post notifications, so it asks only once. */
+    var askedNotifications: Boolean
+        get() = flag(KEY_ASKED_NOTIFICATIONS, false)
+        set(value) = store.put(KEY_ASKED_NOTIFICATIONS, value.toString())
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -218,6 +233,9 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_WAVE = "show_wave"
         private const val KEY_STATUS_BAR = "show_status_bar"
         private const val KEY_CLOCK = "show_clock"
+        private const val KEY_AUTO_UPDATES = "auto_updates"
+        private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
+        private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
         private const val KEY_AGENDA = "agenda_range"
         private const val KEY_BATTERY = "battery_mode"
         private const val KEY_VEIL = "veil"

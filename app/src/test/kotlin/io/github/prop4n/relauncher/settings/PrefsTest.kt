@@ -175,4 +175,13 @@ class PrefsTest {
         prefs.iconPack = null
         assertEquals(null, prefs.iconPack)
     }
+
+    @Test
+    fun updatesAreLookedForUntilTurnedOff() {
+        val prefs = Prefs(MemoryStore())
+        assertTrue(prefs.autoUpdates)
+        assertEquals(0L, prefs.lastUpdateCheck)
+        prefs.lastUpdateCheck = 1_700_000_000_000L
+        assertEquals(1_700_000_000_000L, prefs.lastUpdateCheck)
+    }
 }

@@ -105,6 +105,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var widgetResizer: io.github.prop4n.relauncher.widgets.WidgetResizer
     private lateinit var stackEditor: io.github.prop4n.relauncher.widgets.StackEditor
     private lateinit var defaultPrompt: DefaultHomePrompt
+    private lateinit var updater: io.github.prop4n.relauncher.update.Updater
+
+    /** A release waiting for the user to let reLauncher install apps. */
+    private var pendingRelease: io.github.prop4n.relauncher.update.Release? = null
 
     /** Not now, for as long as the launcher runs. */
     private var defaultDeferred = false
@@ -237,7 +241,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         widgetResizer = io.github.prop4n.relauncher.widgets.WidgetResizer(root)
         stackEditor = io.github.prop4n.relauncher.widgets.StackEditor(root)
         defaultPrompt = DefaultHomePrompt(root)
-        settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs, ::requestCalendar)
+        updater = io.github.prop4n.relauncher.update.Updater(this)
+        if (intent?.action == io.github.prop4n.relauncher.update.Updater.ACTION_SHOW_UPDATE) root.post { checkUpdatesNow() }
+        settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs, ::requestCalendar, ::checkUpdatesNow)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
@@ -257,6 +263,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         catalog.stop()
         icons.close()
         shortcuts.close()
+        updater.close()
         media.close()
         widgetPicker.close()
         calendar.close()
@@ -279,6 +286,11 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         registerReceiver(minuteTick, android.content.IntentFilter(Intent.ACTION_TIME_TICK))
         resumed = true
         offerDefaultHome()
+        pendingRelease?.takeIf { updater.mayInstall() }?.let {
+            pendingRelease = null
+            installUpdate(it)
+        }
+        lookForUpdates()
         registerReceiver(batteryReceiver, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         calendar.watch()
         loadAgenda()
@@ -322,6 +334,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == io.github.prop4n.relauncher.update.Updater.ACTION_SHOW_UPDATE) {
+            checkUpdatesNow()
+            return
+        }
         sheet.dismiss()
         search.close()
         settings.close()
@@ -673,6 +689,54 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         }
         if (mode != Mode.Pinned) mode = Mode.Pinned
         render()
+    }
+
+    /** Every so often, coming back home, a newer release is looked for and offered. */
+    private fun lookForUpdates() {
+        if (!updater.canUpdate || !prefs.autoUpdates) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.lastUpdateCheck < io.github.prop4n.relauncher.update.Updater.CHECK_EVERY_MS) return
+        prefs.lastUpdateCheck = now
+        updater.check { release -> release?.let(::offerUpdate) }
+    }
+
+    /** From the settings or a notification: look now, and say so when there is nothing new. */
+    private fun checkUpdatesNow() {
+        if (!updater.canUpdate) {
+            toast(R.string.update_dev_build)
+            return
+        }
+        prefs.lastUpdateCheck = System.currentTimeMillis()
+        updater.check { release -> if (release == null) toast(R.string.update_latest) else offerUpdate(release) }
+    }
+
+    private fun offerUpdate(release: io.github.prop4n.relauncher.update.Release) {
+        updater.notify(release)
+        // Once, the first time there is something worth a notification, ask to be allowed to post them.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !prefs.askedNotifications) {
+            prefs.askedNotifications = true
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
+        }
+        if (settings.isOpen) settings.close()
+        val version = io.github.prop4n.relauncher.update.Versions.parse(release.version)?.joinToString(".") ?: release.version
+        sheet.show(getString(R.string.update_available, version), icons.get(selfApp() ?: return, dp(44)), listOf(
+            ActionSheet.Action(R.drawable.ic_download, getString(R.string.update_install)) { installUpdate(release) },
+            ActionSheet.Action(R.drawable.ic_close, getString(R.string.update_later)) {},
+        ), look().palette)
+    }
+
+    /** reLauncher itself, as an app of the list, for its icon. */
+    private fun selfApp(): App? = sections.values.asSequence().flatten().firstOrNull { it.component.packageName == packageName }
+
+    private fun installUpdate(release: io.github.prop4n.relauncher.update.Release) {
+        if (!updater.mayInstall()) {
+            pendingRelease = release
+            toast(R.string.update_allow_install)
+            updater.askInstallPermission()
+            return
+        }
+        toast(R.string.update_downloading)
+        updater.install(release) { toast(R.string.update_failed) }
     }
 
     /** Opened like any app while another launcher is the home screen: offer to take its place. */
@@ -1216,6 +1280,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val GLANCE_GAP_DP = 3
         const val CALENDAR_REQUEST = 7
         const val DEFAULT_HOME_REQUEST = 10
+        const val NOTIFICATIONS_REQUEST = 11
         const val WIDGET_BIND_REQUEST = 8
         const val WIDGET_CONFIGURE_REQUEST = 9
         const val WIDGET_PADDING_DP = 16

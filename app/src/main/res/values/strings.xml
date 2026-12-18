@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">reLauncher</string>
     <string name="hint_empty">Slide your thumb along the right edge to reach any app.\nLong-press an app to pin it here.</string>
     <string name="action_pin">Pin to home</string>
     <string name="action_unpin">Unpin</string>
@@ -158,4 +157,19 @@
     <string name="default_declined_meaning">Until it is, the Home button takes you back to your other launcher.</string>
     <string name="default_declined_safe">Your current home screen is kept as it is. You can switch back at any time in the system settings.</string>
     <string name="default_retry">Try again</string>
+    <string name="page_about">About</string>
+    <string name="about_version">reLauncher %1$s</string>
+    <string name="pref_auto_updates">Look for updates</string>
+    <string name="update_check_now">Check for updates</string>
+    <string name="about_updates_source">Updates come from the releases of github.com/prop4n/relauncher, and install only once you confirm.</string>
+    <string name="update_channel">Updates</string>
+    <string name="update_available">reLauncher %1$s is available</string>
+    <string name="update_tap_to_install">Tap to install it</string>
+    <string name="update_install">Install update</string>
+    <string name="update_later">Later</string>
+    <string name="update_latest">You have the latest version</string>
+    <string name="update_dev_build">This is a development build: updates come with released versions</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_allow_install">Allow reLauncher to install the update, then come back</string>
+    <string name="update_failed">The update could not be installed</string>
 </resources>

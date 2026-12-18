@@ -55,6 +55,8 @@ class SettingsLayer(
     private val onChanged: () -> Unit,
     /** Asks for the calendar permission, which the next event under the clock needs. */
     private val requestCalendar: () -> Unit,
+    /** Looks for a newer release right away and says what it found. */
+    private val checkUpdates: () -> Unit,
 ) {
     private val context = host.context
     private var layer: FrameLayout? = null
@@ -180,6 +182,7 @@ class SettingsLayer(
         HOME(R.string.page_home, R.drawable.ic_home),
         PLAYER(R.string.page_player, R.drawable.ic_play),
         GESTURES(R.string.page_gestures, R.drawable.ic_gesture),
+        ABOUT(R.string.page_about, R.drawable.ic_info),
     }
 
     private var page: Page? = null
@@ -239,6 +242,7 @@ class SettingsLayer(
                         Page.CLOCK -> clockPage(palette)
                         Page.PLAYER -> playerPage(palette)
                         Page.GESTURES -> gesturesPage(palette)
+                        Page.ABOUT -> aboutPage(palette)
                     }
                 }
             }
@@ -339,6 +343,7 @@ class SettingsLayer(
                 listOf(s(clockStyleName(prefs.clockStyle)), s(if (prefs.clockLayout == ClockLayout.ROW) R.string.clock_row else R.string.clock_column))
             }
             Page.PLAYER -> if (prefs.showMediaPlayer) listOf(s(playerStyleName(prefs.playerStyle)), s(playerPositionName(prefs.playerPosition))) else listOf(s(R.string.summary_off))
+            Page.ABOUT -> listOf(context.getString(R.string.about_version, io.github.prop4n.relauncher.BuildConfig.VERSION_NAME))
             Page.GESTURES -> listOf(s(gestureName(prefs.searchGesture)), s(if (prefs.waveHaptics) R.string.summary_haptics_on else R.string.summary_haptics_off))
         }.joinToString(" · ")
     }
@@ -650,6 +655,30 @@ class SettingsLayer(
         } catch (_: android.content.ActivityNotFoundException) {
             context.startActivity(list)
         }
+    }
+
+    private fun LinearLayout.aboutPage(palette: Palette) {
+        addView(TextView(context).apply {
+            text = context.getString(R.string.about_version, io.github.prop4n.relauncher.BuildConfig.VERSION_NAME)
+            textSize = 17f
+            typeface = Type.regular
+            setTextColor(Ink.TEXT)
+            setPadding(context.dp(2), context.dp(14), 0, context.dp(4))
+        })
+        addView(switches(palette, R.string.pref_auto_updates to (prefs.autoUpdates to { v: Boolean -> prefs.autoUpdates = v })))
+        addView(TextView(context).apply {
+            setText(R.string.update_check_now)
+            textSize = 16f
+            typeface = Type.medium
+            gravity = Gravity.CENTER
+            setTextColor(palette.onAccent)
+            background = GradientDrawable().apply {
+                cornerRadius = context.dp(24).toFloat()
+                setColor(palette.accent)
+            }
+            setOnClickListener { checkUpdates() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(48)).apply { topMargin = context.dp(16) })
+        addView(hint(R.string.about_updates_source))
     }
 
     private fun LinearLayout.gesturesPage(palette: Palette) {
