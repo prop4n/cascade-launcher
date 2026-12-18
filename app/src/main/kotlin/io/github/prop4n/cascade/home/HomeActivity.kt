@@ -319,6 +319,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     }
 
     private fun hold(app: App, row: View) {
+        // From search, the keyboard would cover the sheet.
+        if (search.isOpen) search.hideKeyboard()
         val pinned = app.key in pins
         val actions = buildList {
             if (pinned) {

@@ -178,6 +178,12 @@ class SearchLayer(
         WindowCompat.getInsetsController(window, field).show(WindowInsetsCompat.Type.ime())
     }
 
+    /** Puts the keyboard away but keeps search open, so a sheet over it is fully visible. */
+    fun hideKeyboard() {
+        WindowCompat.getInsetsController(window, field).hide(WindowInsetsCompat.Type.ime())
+        field.clearFocus()
+    }
+
     fun close(animated: Boolean = true) {
         if (!isOpen) return
         WindowCompat.getInsetsController(window, field).hide(WindowInsetsCompat.Type.ime())
