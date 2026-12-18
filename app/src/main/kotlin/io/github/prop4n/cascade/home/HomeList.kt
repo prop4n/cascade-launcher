@@ -11,18 +11,20 @@ class HomeList(context: Context) : RecyclerView(context) {
 }
 
 /**
- * Runs [tap] or [longPress] when the list is touched where it has no row, as if the wallpaper
- * itself were touched.
+ * Runs [tap] or [longPress] when the list is touched where it has no row, or on a row that is
+ * only room ([isBlank]), as if the wallpaper itself were touched.
  */
-fun RecyclerView.onEmptyTap(longPress: (() -> Unit)? = null, tap: () -> Unit) {
+fun RecyclerView.onEmptyTap(longPress: (() -> Unit)? = null, isBlank: (android.view.View) -> Boolean = { false }, tap: () -> Unit) {
+    fun blank(e: MotionEvent) = findChildViewUnder(e.x, e.y)?.let(isBlank) ?: true
+
     val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            if (findChildViewUnder(e.x, e.y) == null) tap()
+            if (blank(e)) tap()
             return false
         }
 
         override fun onLongPress(e: MotionEvent) {
-            if (longPress != null && findChildViewUnder(e.x, e.y) == null) {
+            if (longPress != null && blank(e)) {
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 longPress()
             }

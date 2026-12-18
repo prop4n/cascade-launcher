@@ -187,7 +187,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp(FADE_EDGE_DP))
             overScrollMode = View.OVER_SCROLL_NEVER
-            onEmptyTap(longPress = ::startEditing, tap = ::showPinned)
+            onEmptyTap(
+                longPress = ::startEditing,
+                // Outside arranging, a space is just room on the wallpaper.
+                isBlank = { !editing && this@HomeActivity.adapter.isSpace(getChildAdapterPosition(it)) },
+                tap = ::showPinned,
+            )
             addOnItemTouchListener(RowSwipe(this, { !editing && this@HomeActivity.adapter.appAt(it) != null }) { row, position ->
                 this@HomeActivity.adapter.appAt(position)?.let { showQuick(it, row) }
             })
