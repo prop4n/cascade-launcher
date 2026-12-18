@@ -139,6 +139,11 @@ class Prefs(private val store: KeyValueStore) {
 
     fun setClockWeight(style: ClockStyle, weight: Int) = store.put(KEY_CLOCK_WEIGHT + style.name, style.weightOf(weight).toString())
 
+    /** How strongly the wallpaper is shaded behind the text, in percent at the left edge. */
+    var veil: Int
+        get() = number(KEY_VEIL, VEIL)
+        set(value) = putNumber(KEY_VEIL, value, VEIL)
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -174,6 +179,7 @@ class Prefs(private val store: KeyValueStore) {
         val TOP_SPACE = Range(min = 0, max = 200, default = 0)
         val ICON_GAP = Range(min = 8, max = 36, default = 18)
         val CLOCK_SIZE = Range(min = 48, max = 140, default = 76)
+        val VEIL = Range(min = 0, max = 60, default = 30)
 
         private const val KEY_ROW_HEIGHT = "row_height"
         private const val KEY_SIDE_MARGIN = "side_margin"
@@ -196,6 +202,7 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_WAVE = "show_wave"
         private const val KEY_STATUS_BAR = "show_status_bar"
         private const val KEY_CLOCK = "show_clock"
+        private const val KEY_VEIL = "veil"
         private const val KEY_CLOCK_STYLE = "clock_style"
         private const val KEY_CLOCK_SIZE = "clock_size"
         private const val KEY_CLOCK_WEIGHT = "clock_weight_"

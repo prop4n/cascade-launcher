@@ -47,7 +47,7 @@ class PlayerRow(context: Context) : LinearLayout(context) {
 
     private val art = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val title = TextView(context).apply {
-        typeface = Type.medium
+        typeface = Type.label
         setSingleLine()
         ellipsize = TextUtils.TruncateAt.END
     }

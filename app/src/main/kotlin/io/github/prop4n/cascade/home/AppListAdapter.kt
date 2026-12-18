@@ -203,7 +203,8 @@ class AppListAdapter(
             contentDescription = context.getString(R.string.action_reorder)
         }
         private val label = TextView(context).apply {
-            typeface = Type.medium
+            typeface = Type.label
+            letterSpacing = LABEL_TRACKING
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -212,6 +213,7 @@ class AppListAdapter(
             textSize = NOTE_SP
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, context.dp(NOTE_GAP_DP), 0, 0)
             visibility = GONE
         }
 
@@ -297,6 +299,8 @@ class AppListAdapter(
         const val ICON_FADE_MS = 120L
         const val ROW_INSET_DP = 8
         const val HANDLE_DP = 44
-        const val NOTE_SP = 14f
+        const val NOTE_SP = 13.5f
+        const val NOTE_GAP_DP = 2
+        const val LABEL_TRACKING = -0.01f
     }
 }

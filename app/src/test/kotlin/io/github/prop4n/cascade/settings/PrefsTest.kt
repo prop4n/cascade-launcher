@@ -150,4 +150,12 @@ class PrefsTest {
         assertEquals(600, prefs.clockWeight(io.github.prop4n.cascade.clock.ClockStyle.BUBBLE))
         assertEquals(800, prefs.clockWeight(io.github.prop4n.cascade.clock.ClockStyle.GROTESK))
     }
+
+    @Test
+    fun theVeilStartsSoftAndStaysInRange() {
+        val prefs = Prefs(MemoryStore())
+        assertEquals(30, prefs.veil)
+        prefs.veil = 90
+        assertEquals(60, prefs.veil)
+    }
 }

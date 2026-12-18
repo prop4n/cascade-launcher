@@ -363,6 +363,7 @@ class SettingsLayer(
 
     private fun LinearLayout.lookPage(palette: Palette) {
         section(R.string.group_theme, themeRow())
+        slider(palette, R.string.pref_veil, Prefs.VEIL, 5, prefs.veil, { context.getString(R.string.value_percent, it) }) { prefs.veil = it }
         section(R.string.pref_text_tone, choice(palette, listOf(
             R.string.tone_auto to TextTone.AUTO,
             R.string.tone_light to TextTone.LIGHT,

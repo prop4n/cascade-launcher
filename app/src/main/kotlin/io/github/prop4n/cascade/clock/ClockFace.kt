@@ -192,7 +192,7 @@ class ClockFace(context: Context) : View(context) {
     private class Numeral(val text: String, val size: Float, val angle: Float, val distance: Float)
 
     private companion object {
-        const val SHADOW_DP = 8f
+        const val SHADOW_DP = 4f
         const val FIT_PROBE = 100f
         /** The dial's diameter as a multiple of the size. */
         const val DIAL_SHARE = 2f

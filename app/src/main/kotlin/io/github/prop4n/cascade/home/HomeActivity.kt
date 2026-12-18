@@ -82,6 +82,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var clockDate: TextClock
     private lateinit var wave: WaveIndexView
     private lateinit var stage: FrameLayout
+    private val veil = io.github.prop4n.cascade.ui.WallpaperVeil()
     private lateinit var root: FrameLayout
     private lateinit var sheet: ActionSheet
     private lateinit var quick: QuickPanel
@@ -121,6 +122,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Type.load(this)
         catalog = AppCatalog(this)
         pins = Pins(PreferenceStore(this, "home"))
         prefs = Prefs(PreferenceStore(this, "prefs"))
@@ -159,6 +161,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         wave = WaveIndexView(this).also { it.listener = this }
 
         stage = FrameLayout(this).apply {
+            background = veil
             addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(clock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
             addView(wave, FrameLayout.LayoutParams(dp(WAVE_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
@@ -203,6 +206,16 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         icons.close()
         shortcuts.close()
         super.onDestroy()
+    }
+
+    /** Coming back from an app, the home screen settles in rather than popping up. */
+    override fun onRestart() {
+        super.onRestart()
+        if (search.isOpen || settings.isOpen) return
+        stage.alpha = 0f
+        stage.translationY = dp(ARRIVE_DP).toFloat()
+        stage.animate().alpha(1f).translationY(0f).setDuration(ARRIVE_MS)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
     }
 
     override fun onResume() {
@@ -317,6 +330,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         clock.setPadding(dp(prefs.sideMarginDp), bars.top + dp(CLOCK_TOP_DP + prefs.topSpaceDp), dp(prefs.sideMarginDp), 0)
         wave.ink = look.ink
         wave.haptics = prefs.waveHaptics
+        veil.set(look.ink, prefs.veil / 100f)
         clockTime.configure(prefs.clockStyle, prefs.clockLayout, prefs.clockSize, prefs.clockWeight(prefs.clockStyle), look.ink)
         clockDate.onWallpaper(look.ink, muted = true)
         clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
@@ -652,7 +666,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             format12Hour = pattern
             format24Hour = pattern
             typeface = Type.medium
-            textSize = 17f
+            textSize = DATE_SP
+            letterSpacing = DATE_TRACKING
             setPadding(dp(2), 0, 0, 0)
         }
         return LinearLayout(this).apply {
@@ -671,6 +686,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private companion object {
         const val QUICK_ICON_DP = 28
+        const val ARRIVE_DP = 14
+        const val DATE_SP = 16f
+        const val DATE_TRACKING = 0.01f
+        const val ARRIVE_MS = 320L
         const val MEDIA_ART_DP = 56
         const val PLAYER_FADE_MS = 240L
         const val PLAYER_SLIDE_MS = 320L
