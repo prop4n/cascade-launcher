@@ -8,6 +8,8 @@
         tools:ignore="QueryAllPackagesPermission" />
     <!-- Lets the app sheet open the system uninstall prompt. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Only asked for when the user turns on the next event under the clock. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <application
         android:allowBackup="false"

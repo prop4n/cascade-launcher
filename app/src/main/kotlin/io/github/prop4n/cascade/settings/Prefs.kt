@@ -3,6 +3,8 @@ package io.github.prop4n.cascade.settings
 import io.github.prop4n.cascade.clock.ClockLayout
 import io.github.prop4n.cascade.clock.ClockStyle
 import io.github.prop4n.cascade.core.KeyValueStore
+import io.github.prop4n.cascade.glance.AgendaRange
+import io.github.prop4n.cascade.glance.BatteryMode
 import io.github.prop4n.cascade.icons.IconFill
 import io.github.prop4n.cascade.icons.IconShape
 import io.github.prop4n.cascade.media.PlayerPosition
@@ -144,6 +146,14 @@ class Prefs(private val store: KeyValueStore) {
         get() = number(KEY_VEIL, VEIL)
         set(value) = putNumber(KEY_VEIL, value, VEIL)
 
+    var agendaRange: AgendaRange
+        get() = enumOf(KEY_AGENDA, AgendaRange.OFF)
+        set(value) = store.put(KEY_AGENDA, value.name)
+
+    var batteryMode: BatteryMode
+        get() = enumOf(KEY_BATTERY, BatteryMode.WHEN_IT_MATTERS)
+        set(value) = store.put(KEY_BATTERY, value.name)
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -202,6 +212,8 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_WAVE = "show_wave"
         private const val KEY_STATUS_BAR = "show_status_bar"
         private const val KEY_CLOCK = "show_clock"
+        private const val KEY_AGENDA = "agenda_range"
+        private const val KEY_BATTERY = "battery_mode"
         private const val KEY_VEIL = "veil"
         private const val KEY_CLOCK_STYLE = "clock_style"
         private const val KEY_CLOCK_SIZE = "clock_size"

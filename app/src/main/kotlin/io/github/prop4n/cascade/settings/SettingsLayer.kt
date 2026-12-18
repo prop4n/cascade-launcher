@@ -19,6 +19,8 @@ import androidx.core.view.WindowInsetsCompat
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.clock.ClockFace
 import io.github.prop4n.cascade.clock.ClockLayout
+import io.github.prop4n.cascade.glance.AgendaRange
+import io.github.prop4n.cascade.glance.BatteryMode
 import io.github.prop4n.cascade.clock.ClockStyle
 import io.github.prop4n.cascade.ui.WallpaperInk
 import io.github.prop4n.cascade.icons.IconFill
@@ -49,6 +51,8 @@ class SettingsLayer(
     private val wallpaper: () -> WallpaperLook,
     /** Applies the preferences to the home screen. */
     private val onChanged: () -> Unit,
+    /** Asks for the calendar permission, which the next event under the clock needs. */
+    private val requestCalendar: () -> Unit,
 ) {
     private val context = host.context
     private var layer: FrameLayout? = null
@@ -448,6 +452,20 @@ class SettingsLayer(
             R.string.pref_clock to (prefs.showClock to { v: Boolean -> prefs.showClock = v }),
             R.string.pref_date to (prefs.showDate to { v: Boolean -> prefs.showDate = v }),
         ))
+        section(R.string.pref_agenda, choice(palette, listOf(
+            R.string.summary_off to AgendaRange.OFF,
+            R.string.agenda_hour to AgendaRange.HOUR,
+            R.string.agenda_three_hours to AgendaRange.THREE_HOURS,
+            R.string.agenda_today to AgendaRange.TODAY,
+        ), prefs.agendaRange) {
+            prefs.agendaRange = it
+            if (it != AgendaRange.OFF) requestCalendar()
+        })
+        section(R.string.pref_battery, choice(palette, listOf(
+            R.string.summary_off to BatteryMode.OFF,
+            R.string.battery_when_it_matters to BatteryMode.WHEN_IT_MATTERS,
+            R.string.battery_always to BatteryMode.ALWAYS,
+        ), prefs.batteryMode) { prefs.batteryMode = it })
         section(R.string.pref_clock_style, clockStyleRow(palette))
         section(R.string.pref_clock_layout, choice(palette, listOf(
             R.string.clock_row to ClockLayout.ROW,

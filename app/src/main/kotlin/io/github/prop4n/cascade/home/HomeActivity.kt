@@ -80,6 +80,18 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var clock: LinearLayout
     private lateinit var clockTime: ClockFace
     private lateinit var clockDate: TextClock
+    private lateinit var eventLine: android.widget.TextView
+    private lateinit var batteryLine: android.widget.TextView
+    private lateinit var calendar: io.github.prop4n.cascade.glance.CalendarReader
+    private var events: List<io.github.prop4n.cascade.glance.AgendaEvent> = emptyList()
+    private var shownRange: io.github.prop4n.cascade.glance.AgendaRange? = null
+    private var battery: Intent? = null
+    private val batteryReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            battery = intent
+            refreshGlance()
+        }
+    }
     private lateinit var wave: WaveIndexView
     private lateinit var stage: FrameLayout
     private val veil = io.github.prop4n.cascade.ui.WallpaperVeil()
@@ -112,7 +124,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     /** Notifications and the passing minutes both change the lines under the apps. */
     private val notificationsListener = NotificationStore.Listener { adapter.notifyDataSetChanged() }
     private val minuteTick = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context, intent: Intent) = adapter.notifyDataSetChanged()
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            adapter.notifyDataSetChanged()
+            refreshGlance()
+        }
     }
 
     // The swipe that opens search.
@@ -128,6 +143,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         prefs = Prefs(PreferenceStore(this, "prefs"))
         icons = IconCache(this)
         shortcuts = Shortcuts(this)
+        calendar = io.github.prop4n.cascade.glance.CalendarReader(this) { loadAgenda() }
         media = MediaWatcher(this, dp(MEDIA_ART_DP), ::onMediaChanged)
         adapter = AppListAdapter(icons, ::open, ::hold)
         adapter.subtitle = ::notificationLine
@@ -185,7 +201,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         search = SearchLayer(root, icons, ::open, ::hold, ::stepBack)
         sheet = ActionSheet(root)
         quick = QuickPanel(root)
-        settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs)
+        settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs, ::requestCalendar)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener, Handler(Looper.getMainLooper()))
@@ -205,6 +221,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         catalog.stop()
         icons.close()
         shortcuts.close()
+        calendar.close()
         super.onDestroy()
     }
 
@@ -223,6 +240,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         NotificationStore.addListener(notificationsListener)
         registerReceiver(minuteTick, android.content.IntentFilter(Intent.ACTION_TIME_TICK))
         resumed = true
+        registerReceiver(batteryReceiver, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        calendar.watch()
+        loadAgenda()
         applyPrefs()
         settings.refresh()
     }
@@ -231,6 +251,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         NotificationStore.removeListener(notificationsListener)
         unregisterReceiver(minuteTick)
         resumed = false
+        unregisterReceiver(batteryReceiver)
+        calendar.unwatch()
         media.stop()
         super.onPause()
     }
@@ -335,6 +357,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         clockDate.onWallpaper(look.ink, muted = true)
         clock.visibility = if (prefs.showClock) View.VISIBLE else View.GONE
         clockDate.visibility = if (prefs.showDate) View.VISIBLE else View.GONE
+        eventLine.onWallpaper(look.ink, muted = true)
+        batteryLine.onWallpaper(look.ink, muted = true)
+        if (prefs.agendaRange != shownRange) loadAgenda() else refreshGlance()
         wave.visibility = if (prefs.showWave && !reordering) View.VISIBLE else View.GONE
         applyStatusBar(look.ink)
         render()
@@ -444,6 +469,115 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private fun open(app: App, row: View) {
         catalog.launch(app, row.boundsOnScreen())
+    }
+
+    private fun glanceLine() = android.widget.TextView(this).apply {
+        typeface = Type.regular
+        textSize = GLANCE_SP
+        letterSpacing = DATE_TRACKING
+        setSingleLine()
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setPadding(dp(2), dp(GLANCE_GAP_DP), 0, 0)
+        visibility = View.GONE
+    }
+
+    /** Opens a system screen from the clock, if this phone has one for it. */
+    private fun launch(intent: Intent) {
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: android.content.ActivityNotFoundException) {
+            toast(R.string.nothing_to_open)
+        }
+    }
+
+    private fun requestCalendar() {
+        if (calendar.hasAccess()) {
+            calendar.watch()
+            loadAgenda()
+        } else {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), CALENDAR_REQUEST)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != CALENDAR_REQUEST) return
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            calendar.watch()
+            loadAgenda()
+        } else {
+            // Without the calendar there is nothing to show: turn the line back off.
+            prefs.agendaRange = io.github.prop4n.cascade.glance.AgendaRange.OFF
+            settings.refresh()
+            toast(R.string.agenda_needs_calendar)
+        }
+    }
+
+    private fun loadAgenda() {
+        val range = prefs.agendaRange
+        shownRange = range
+        // A whole day is read, and the range applied as the minutes pass, so an event entering
+        // the range later shows without reading the calendar again.
+        val ahead = if (range == io.github.prop4n.cascade.glance.AgendaRange.OFF) 0L else DAY_MS
+        calendar.load(System.currentTimeMillis(), ahead) {
+            events = it
+            refreshGlance()
+        }
+    }
+
+    /** The next event and the battery under the date, when there is something worth saying. */
+    private fun refreshGlance() {
+        val now = System.currentTimeMillis()
+        val endOfDay = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 23)
+            set(java.util.Calendar.MINUTE, 59)
+            set(java.util.Calendar.SECOND, 59)
+        }.timeInMillis
+        val horizon = io.github.prop4n.cascade.glance.Agenda.horizon(prefs.agendaRange, now, endOfDay)
+        val line = io.github.prop4n.cascade.glance.Agenda.next(events, now, horizon)
+        eventLine.text = line?.let(::describe)
+        eventLine.visibility = if (line != null && prefs.showClock) View.VISIBLE else View.GONE
+        eventLine.setOnClickListener {
+            val event = line?.event ?: return@setOnClickListener
+            val uri = android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, event.id)
+            launch(Intent(Intent.ACTION_VIEW, uri)
+                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.begin)
+                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, event.end))
+        }
+
+        val info = battery
+        val state = info?.let {
+            val level = it.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+            val scale = it.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val status = it.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+            io.github.prop4n.cascade.glance.BatteryLine.state(
+                level = if (level < 0) -1 else level * 100 / scale,
+                plugged = it.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0,
+                full = status == android.os.BatteryManager.BATTERY_STATUS_FULL,
+                mode = prefs.batteryMode,
+            )
+        }
+        batteryLine.text = state?.let(::describe)
+        batteryLine.visibility = if (state != null && prefs.showClock) View.VISIBLE else View.GONE
+    }
+
+    private fun describe(line: io.github.prop4n.cascade.glance.AgendaLine): String {
+        val title = line.event.title.ifEmpty { getString(R.string.agenda_untitled) }
+        val time = android.text.format.DateFormat.getTimeFormat(this)
+        return when (line) {
+            is io.github.prop4n.cascade.glance.AgendaLine.Now -> getString(R.string.agenda_now, title)
+            is io.github.prop4n.cascade.glance.AgendaLine.Soon -> getString(R.string.agenda_soon, line.minutes, title)
+            is io.github.prop4n.cascade.glance.AgendaLine.Later -> getString(R.string.agenda_at, time.format(java.util.Date(line.event.begin)), title)
+            is io.github.prop4n.cascade.glance.AgendaLine.Until -> getString(R.string.agenda_until, time.format(java.util.Date(line.event.end)), title)
+        }
+    }
+
+    private fun describe(state: io.github.prop4n.cascade.glance.BatteryState): String = when (state) {
+        is io.github.prop4n.cascade.glance.BatteryState.Charging -> getString(R.string.battery_charging, state.level)
+        is io.github.prop4n.cascade.glance.BatteryState.Charged -> getString(R.string.battery_charged)
+        is io.github.prop4n.cascade.glance.BatteryState.Low -> getString(R.string.battery_low, state.level)
+        is io.github.prop4n.cascade.glance.BatteryState.Level -> getString(R.string.battery_level, state.level)
     }
 
     /** Follows the music only while the home screen is in front and the player is wanted. */
@@ -670,10 +804,21 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             letterSpacing = DATE_TRACKING
             setPadding(dp(2), 0, 0, 0)
         }
+        eventLine = glanceLine()
+        batteryLine = glanceLine()
+        clockTime.setOnClickListener { launch(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)) }
+        clockDate.setOnClickListener {
+            val today = android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+                .appendPath(System.currentTimeMillis().toString()).build()
+            launch(Intent(Intent.ACTION_VIEW, today))
+        }
+        batteryLine.setOnClickListener { launch(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(clockTime)
             addView(clockDate)
+            addView(eventLine)
+            addView(batteryLine)
         }
     }
 
@@ -688,6 +833,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val QUICK_ICON_DP = 28
         const val ARRIVE_DP = 14
         const val DATE_SP = 16f
+        const val GLANCE_SP = 15f
+        const val GLANCE_GAP_DP = 3
+        const val CALENDAR_REQUEST = 7
+        const val DAY_MS = 24 * 60 * 60_000L
         const val DATE_TRACKING = 0.01f
         const val ARRIVE_MS = 320L
         const val MEDIA_ART_DP = 56

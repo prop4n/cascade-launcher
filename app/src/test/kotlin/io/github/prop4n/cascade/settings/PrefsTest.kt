@@ -158,4 +158,11 @@ class PrefsTest {
         prefs.veil = 90
         assertEquals(60, prefs.veil)
     }
+
+    @Test
+    fun theAgendaWaitsToBeAskedForAndTheBatteryShowsWhenItMatters() {
+        val prefs = Prefs(MemoryStore())
+        assertEquals(io.github.prop4n.cascade.glance.AgendaRange.OFF, prefs.agendaRange)
+        assertEquals(io.github.prop4n.cascade.glance.BatteryMode.WHEN_IT_MATTERS, prefs.batteryMode)
+    }
 }

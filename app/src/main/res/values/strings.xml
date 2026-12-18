@@ -109,4 +109,22 @@
     <string name="clock_line">Line</string>
     <string name="pref_veil">Shade behind text</string>
     <string name="value_percent">%1$d %%</string>
+    <string name="pref_agenda">Next event</string>
+    <string name="agenda_hour">1 h</string>
+    <string name="agenda_three_hours">3 h</string>
+    <string name="agenda_today">Today</string>
+    <string name="agenda_now">Now · %1$s</string>
+    <string name="agenda_soon">In %1$d min · %2$s</string>
+    <string name="agenda_at">%1$s · %2$s</string>
+    <string name="agenda_until">Until %1$s · %2$s</string>
+    <string name="agenda_untitled">Event</string>
+    <string name="agenda_needs_calendar">The next event needs access to your calendar</string>
+    <string name="pref_battery">Battery</string>
+    <string name="battery_when_it_matters">When it matters</string>
+    <string name="battery_always">Always</string>
+    <string name="battery_charging">Charging · %1$d %%</string>
+    <string name="battery_charged">Charged</string>
+    <string name="battery_low">Low battery · %1$d %%</string>
+    <string name="battery_level">%1$d %%</string>
+    <string name="nothing_to_open">No app on this phone opens that</string>
 </resources>
