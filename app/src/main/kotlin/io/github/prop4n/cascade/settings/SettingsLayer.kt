@@ -16,6 +16,8 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.prop4n.cascade.R
+import io.github.prop4n.cascade.media.PlayerPosition
+import io.github.prop4n.cascade.media.PlayerStyle
 import io.github.prop4n.cascade.notifications.NotificationStore
 import io.github.prop4n.cascade.ui.ColorMath
 import io.github.prop4n.cascade.ui.Ink
@@ -161,6 +163,7 @@ class SettingsLayer(
         LOOK(R.string.page_look, R.drawable.ic_look),
         LAYOUT(R.string.page_layout, R.drawable.ic_layout),
         HOME(R.string.page_home, R.drawable.ic_home),
+        PLAYER(R.string.page_player, R.drawable.ic_play),
         GESTURES(R.string.page_gestures, R.drawable.ic_gesture),
     }
 
@@ -217,6 +220,7 @@ class SettingsLayer(
                         Page.LOOK -> lookPage(palette)
                         Page.LAYOUT -> layoutPage(palette)
                         Page.HOME -> homePage(palette)
+                        Page.PLAYER -> playerPage(palette)
                         Page.GESTURES -> gesturesPage(palette)
                     }
                 }
@@ -303,6 +307,7 @@ class SettingsLayer(
                 s(R.string.pref_wave).takeIf { prefs.showWave },
                 s(R.string.pref_status_bar).takeIf { prefs.showStatusBar },
             ).ifEmpty { listOf(s(R.string.summary_bare)) }
+            Page.PLAYER -> if (prefs.showMediaPlayer) listOf(s(playerStyleName(prefs.playerStyle)), s(playerPositionName(prefs.playerPosition))) else listOf(s(R.string.summary_off))
             Page.GESTURES -> listOf(s(gestureName(prefs.searchGesture)), s(if (prefs.waveHaptics) R.string.summary_haptics_on else R.string.summary_haptics_off))
         }.joinToString(" · ")
     }
@@ -362,6 +367,29 @@ class SettingsLayer(
         slider(palette, R.string.pref_top_space, Prefs.TOP_SPACE, 8, prefs.topSpaceDp) { prefs.topSpaceDp = it }
         slider(palette, R.string.pref_row_height, Prefs.ROW_HEIGHT, 2, prefs.rowHeightDp) { prefs.rowHeightDp = it }
         slider(palette, R.string.pref_icon_gap, Prefs.ICON_GAP, 2, prefs.iconGapDp) { prefs.iconGapDp = it }
+    }
+
+    private fun LinearLayout.playerPage(palette: Palette) {
+        addView(switches(palette, R.string.pref_media to (prefs.showMediaPlayer to { v: Boolean -> prefs.showMediaPlayer = v })))
+        section(R.string.pref_player_style, choice(palette, PlayerStyle.entries.map { playerStyleName(it) to it }, prefs.playerStyle) {
+            prefs.playerStyle = it
+        })
+        section(R.string.pref_player_position, choice(palette, PlayerPosition.entries.map { playerPositionName(it) to it }, prefs.playerPosition) {
+            prefs.playerPosition = it
+        })
+    }
+
+    private fun playerStyleName(style: PlayerStyle) = when (style) {
+        PlayerStyle.SIMPLE -> R.string.player_simple
+        PlayerStyle.CARD -> R.string.player_card
+        PlayerStyle.COVER -> R.string.player_cover
+        PlayerStyle.MINIMAL -> R.string.player_minimal
+    }
+
+    private fun playerPositionName(position: PlayerPosition) = when (position) {
+        PlayerPosition.IN_ROW -> R.string.player_in_row
+        PlayerPosition.TOP -> R.string.position_top
+        PlayerPosition.BOTTOM -> R.string.position_bottom
     }
 
     private fun LinearLayout.homePage(palette: Palette) {

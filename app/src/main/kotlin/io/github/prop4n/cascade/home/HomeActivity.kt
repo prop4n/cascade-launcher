@@ -36,6 +36,9 @@ import io.github.prop4n.cascade.apps.Shortcuts
 import io.github.prop4n.cascade.core.PreferenceStore
 import io.github.prop4n.cascade.icons.IconLook
 import io.github.prop4n.cascade.index.Sections
+import io.github.prop4n.cascade.media.MediaWatcher
+import io.github.prop4n.cascade.media.PlayerLayout
+import io.github.prop4n.cascade.media.Slot
 import io.github.prop4n.cascade.notifications.NotificationStore
 import io.github.prop4n.cascade.notifications.Notifications
 import io.github.prop4n.cascade.search.SearchLayer
@@ -82,6 +85,13 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var sheet: ActionSheet
     private lateinit var quick: QuickPanel
     private lateinit var shortcuts: Shortcuts
+    private lateinit var media: MediaWatcher
+
+    /** The app whose row is the player, to know when the list itself must change. */
+    private var playingPackage: String? = null
+
+    /** Media is followed only while the home screen is in front. */
+    private var resumed = false
     private lateinit var search: SearchLayer
     private lateinit var settings: SettingsLayer
 
@@ -115,8 +125,14 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         prefs = Prefs(PreferenceStore(this, "prefs"))
         icons = IconCache(this)
         shortcuts = Shortcuts(this)
+        media = MediaWatcher(this, dp(MEDIA_ART_DP), ::onMediaChanged)
         adapter = AppListAdapter(icons, ::open, ::hold)
         adapter.subtitle = ::notificationLine
+        adapter.playerControls = object : PlayerRow.Controls {
+            override fun previous() { media.previous() }
+            override fun playPause() { media.playPause() }
+            override fun next() { media.next() }
+        }
         wallpaper = WallpaperReader.read(this)
 
         list = HomeList(this).apply {
@@ -129,7 +145,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             setFadingEdgeLength(dp(FADE_EDGE_DP))
             overScrollMode = View.OVER_SCROLL_NEVER
             onEmptyTap(longPress = ::showHomeMenu, tap = ::showPinned)
-            addOnItemTouchListener(RowSwipe(this, { !reordering && this@HomeActivity.adapter.isEntry(it) }) { row, position ->
+            addOnItemTouchListener(RowSwipe(this, { !reordering && this@HomeActivity.adapter.appAt(it) != null }) { row, position ->
                 this@HomeActivity.adapter.appAt(position)?.let { showQuick(it, row) }
             })
         }
@@ -189,6 +205,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         super.onResume()
         NotificationStore.addListener(notificationsListener)
         registerReceiver(minuteTick, android.content.IntentFilter(Intent.ACTION_TIME_TICK))
+        resumed = true
         applyPrefs()
         settings.refresh()
     }
@@ -196,6 +213,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     override fun onPause() {
         NotificationStore.removeListener(notificationsListener)
         unregisterReceiver(minuteTick)
+        resumed = false
+        media.stop()
         super.onPause()
     }
 
@@ -283,11 +302,13 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     /** Reads every preference back and restyles the screen; called live from the settings. */
     private fun applyPrefs() {
+        if (resumed) syncMedia()
         val look = look()
         icons.look = IconLook(prefs.iconStyle, look.palette.accent, look.palette.onAccent)
         val rowHeight = dp(prefs.rowHeightDp)
         val iconGap = dp(prefs.iconGapDp)
         adapter.restyle(look.ink, prefs.labelSize.sp, prefs.showIcons, look.palette.highlight, rowHeight, iconGap)
+        adapter.restylePlayer(prefs.playerStyle, look.palette.panel)
         search.setLook(look.palette, prefs.labelSize.sp, prefs.showIcons, rowHeight, iconGap)
         clock.setPadding(dp(prefs.sideMarginDp), bars.top + dp(CLOCK_TOP_DP + prefs.topSpaceDp), dp(prefs.sideMarginDp), 0)
         wave.ink = look.ink
@@ -305,10 +326,18 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         val items = when (val current = mode) {
             Mode.Pinned -> {
                 val pinned = pins.keys.mapNotNull(catalog::find)
-                if (pinned.isEmpty()) {
+                // Reordering moves the pins themselves, so the player steps aside meanwhile.
+                val player = if (reordering) null else playingApp()
+                val shown = PlayerLayout.compose(pinned, player, prefs.playerPosition)
+                if (shown.isEmpty()) {
                     listOf(AppListAdapter.Item.Hint(getString(R.string.hint_empty)))
                 } else {
-                    pinned.map { AppListAdapter.Item.Entry(it) }
+                    shown.map {
+                        when (it) {
+                            is Slot.AppSlot -> AppListAdapter.Item.Entry(it.app)
+                            is Slot.PlayerSlot -> AppListAdapter.Item.Player(it.app)
+                        }
+                    }
                 }
             }
             is Mode.Letter -> listOf(AppListAdapter.Item.Heading(current.letter)) +
@@ -389,6 +418,26 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private fun open(app: App, row: View) {
         catalog.launch(app, row.boundsOnScreen())
+    }
+
+    /** Follows the music only while the home screen is in front and the player is wanted. */
+    private fun syncMedia() {
+        if (prefs.showMediaPlayer) media.start() else media.stop()
+        onMediaChanged()
+    }
+
+    private fun onMediaChanged() {
+        val track = media.current?.takeIf { prefs.showMediaPlayer }
+        adapter.nowPlaying = track
+        val moved = track?.packageName != playingPackage
+        playingPackage = track?.packageName
+        if (moved && mode == Mode.Pinned && !reordering) render() else adapter.notifyDataSetChanged()
+    }
+
+    private fun playingApp(): App? {
+        val pkg = playingPackage ?: return null
+        val me = Process.myUserHandle()
+        return sections.values.asSequence().flatten().firstOrNull { it.component.packageName == pkg && it.user == me }
     }
 
     /** Swiping an app to the right shows what it has waiting and its shortcuts. */
@@ -478,11 +527,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     /** The pinned apps get handles and can be dragged into a new order; a pill ends it. */
     private fun startReordering() {
         if (reordering) return
-        if (mode != Mode.Pinned) {
-            mode = Mode.Pinned
-            render()
-        }
+        mode = Mode.Pinned
         reordering = true
+        render()
         list.itemAnimator = DefaultItemAnimator()
         adapter.reordering = true
         wave.visibility = View.GONE
@@ -596,6 +643,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private companion object {
         const val QUICK_ICON_DP = 28
+        const val MEDIA_ART_DP = 56
         const val CLOCK_TOP_DP = 32
         const val ROW_INSET_DP = 8
         const val LIST_TOP_DP = 190

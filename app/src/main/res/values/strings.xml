@@ -66,4 +66,18 @@
     <string name="pref_notification_content_hint">Off: only how many and how long ago</string>
     <string name="quick_empty">No shortcuts</string>
     <string name="quick_notification">Notification</string>
+    <string name="pref_media">Show the player</string>
+    <string name="media_play">Play</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_next">Next</string>
+    <string name="media_previous">Previous</string>
+    <string name="page_player">Music player</string>
+    <string name="pref_player_style">Style</string>
+    <string name="pref_player_position">Place</string>
+    <string name="player_simple">Simple</string>
+    <string name="player_card">Card</string>
+    <string name="player_cover">Cover</string>
+    <string name="player_minimal">Minimal</string>
+    <string name="player_in_row">In its row</string>
+    <string name="summary_off">Off</string>
 </resources>

@@ -14,6 +14,8 @@ import androidx.recyclerview.widget.RecyclerView
 import io.github.prop4n.cascade.R
 import io.github.prop4n.cascade.apps.App
 import io.github.prop4n.cascade.apps.IconCache
+import io.github.prop4n.cascade.media.NowPlaying
+import io.github.prop4n.cascade.media.PlayerStyle
 import io.github.prop4n.cascade.ui.Ink
 import io.github.prop4n.cascade.ui.Type
 import io.github.prop4n.cascade.ui.WallpaperInk
@@ -32,6 +34,8 @@ class AppListAdapter(
         /** [highlighted] marks the row that Enter would open in search. */
         data class Entry(val app: App, val highlighted: Boolean = false) : Item
         data class Hint(val text: String) : Item
+        /** The track playing from [app], with its controls. */
+        data class Player(val app: App) : Item
     }
 
     private var items: MutableList<Item> = mutableListOf()
@@ -45,6 +49,15 @@ class AppListAdapter(
 
     /** The line under an app's name, such as its notifications; null shows nothing. */
     var subtitle: ((App) -> String?)? = null
+
+    /** The track playing, drawn by the player item. */
+    var nowPlaying: NowPlaying? = null
+
+    /** What the player's buttons do. */
+    var playerControls: PlayerRow.Controls? = null
+
+    private var playerStyle = PlayerStyle.SIMPLE
+    private var panel = 0
 
     /** Called when a row's handle is touched, to hand the row to the drag helper. */
     var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
@@ -66,6 +79,12 @@ class AppListAdapter(
         notifyDataSetChanged()
     }
 
+    fun restylePlayer(style: PlayerStyle, panel: Int) {
+        playerStyle = style
+        this.panel = panel
+        notifyDataSetChanged()
+    }
+
     fun submit(newItems: List<Item>) {
         items = newItems.toMutableList()
         notifyDataSetChanged()
@@ -78,7 +97,12 @@ class AppListAdapter(
 
     fun isEntry(position: Int) = items.getOrNull(position) is Item.Entry
 
-    fun appAt(position: Int): App? = (items.getOrNull(position) as? Item.Entry)?.app
+    /** The app of a row or of the player: what a swipe or a long press acts on. */
+    fun appAt(position: Int): App? = when (val item = items.getOrNull(position)) {
+        is Item.Entry -> item.app
+        is Item.Player -> item.app
+        else -> null
+    }
 
     override fun getItemCount() = items.size
 
@@ -86,6 +110,7 @@ class AppListAdapter(
         is Item.Heading -> HEADING
         is Item.Entry -> ENTRY
         is Item.Hint -> HINT
+        is Item.Player -> PLAYER
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -102,6 +127,7 @@ class AppListAdapter(
                 textSize = 15f
                 setLineSpacing(context.dp(4).toFloat(), 1f)
             }
+            PLAYER -> PlayerRow(context)
             else -> EntryRow(context)
         }
         view.layoutParams = RecyclerView.LayoutParams(
@@ -122,6 +148,23 @@ class AppListAdapter(
                 onWallpaper(ink, muted = true)
             }
             is Item.Entry -> (holder.itemView as EntryRow).bind(item.app, item.highlighted, holder)
+            is Item.Player -> bindPlayer(holder.itemView as PlayerRow, item.app, position)
+        }
+    }
+
+    private fun bindPlayer(row: PlayerRow, app: App, position: Int) {
+        val track = nowPlaying ?: return
+        val iconPx = row.context.dp(PLAYER_ICON_DP)
+        val fallback = if (track.art == null) icons.cached(app, iconPx) else null
+        if (track.art == null && fallback == null) {
+            icons.load(app, iconPx) { if (items.getOrNull(position) == Item.Player(app)) notifyItemChanged(position) }
+        }
+        row.controls = playerControls
+        row.bind(track, app.label, fallback, PlayerRow.Look(playerStyle, ink, panel, labelSp, rowHeightPx, iconGapPx, showIcons))
+        row.setOnClickListener { onOpen(app, row) }
+        row.setOnLongClickListener {
+            onHold(app, row)
+            true
         }
     }
 
@@ -221,6 +264,8 @@ class AppListAdapter(
         const val HEADING = 0
         const val ENTRY = 1
         const val HINT = 2
+        const val PLAYER = 3
+        const val PLAYER_ICON_DP = 56
         const val ICON_DP = 40
         const val ROW_DP = 60
         const val DEFAULT_LABEL_SP = 22f

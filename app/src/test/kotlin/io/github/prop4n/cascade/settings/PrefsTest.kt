@@ -110,4 +110,19 @@ class PrefsTest {
         assertTrue(prefs.showNotifications)
         assertFalse(prefs.notificationContent)
     }
+
+    @Test
+    fun theMusicPlayerShowsByDefaultAndCanBeTurnedOff() {
+        val prefs = Prefs(MemoryStore())
+        assertTrue(prefs.showMediaPlayer)
+        prefs.showMediaPlayer = false
+        assertFalse(prefs.showMediaPlayer)
+    }
+
+    @Test
+    fun thePlayerStartsSimpleInItsAppsRow() {
+        val prefs = Prefs(MemoryStore())
+        assertEquals(io.github.prop4n.cascade.media.PlayerStyle.SIMPLE, prefs.playerStyle)
+        assertEquals(io.github.prop4n.cascade.media.PlayerPosition.IN_ROW, prefs.playerPosition)
+    }
 }

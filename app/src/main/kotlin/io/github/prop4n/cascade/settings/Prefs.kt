@@ -1,6 +1,8 @@
 package io.github.prop4n.cascade.settings
 
 import io.github.prop4n.cascade.core.KeyValueStore
+import io.github.prop4n.cascade.media.PlayerPosition
+import io.github.prop4n.cascade.media.PlayerStyle
 
 /** Text on the wallpaper: chosen from the wallpaper, white for dark ones, ink for pale ones. */
 enum class TextTone { AUTO, LIGHT, DARK }
@@ -94,6 +96,19 @@ class Prefs(private val store: KeyValueStore) {
         get() = flag(KEY_NOTIFICATION_CONTENT, false)
         set(value) = store.put(KEY_NOTIFICATION_CONTENT, value.toString())
 
+    /** Turn the row of the app that plays music into a small player. */
+    var showMediaPlayer: Boolean
+        get() = flag(KEY_MEDIA, true)
+        set(value) = store.put(KEY_MEDIA, value.toString())
+
+    var playerStyle: PlayerStyle
+        get() = enumOf(KEY_PLAYER_STYLE, PlayerStyle.SIMPLE)
+        set(value) = store.put(KEY_PLAYER_STYLE, value.name)
+
+    var playerPosition: PlayerPosition
+        get() = enumOf(KEY_PLAYER_POSITION, PlayerPosition.IN_ROW)
+        set(value) = store.put(KEY_PLAYER_POSITION, value.name)
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -140,6 +155,9 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_LABEL_SIZE = "label_size"
         private const val KEY_ICONS = "show_icons"
         private const val KEY_NOTIFICATIONS = "show_notifications"
+        private const val KEY_MEDIA = "show_media_player"
+        private const val KEY_PLAYER_STYLE = "player_style"
+        private const val KEY_PLAYER_POSITION = "player_position"
         private const val KEY_NOTIFICATION_CONTENT = "notification_content"
         private const val KEY_ICON_STYLE = "icon_style"
         private const val KEY_WAVE = "show_wave"
