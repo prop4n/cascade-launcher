@@ -40,7 +40,6 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.dynamicanimation)
     implementation(libs.androidx.recyclerview)
 
     testImplementation(libs.junit)

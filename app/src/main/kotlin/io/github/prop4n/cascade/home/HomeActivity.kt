@@ -2,174 +2,252 @@ package io.github.prop4n.cascade.home
 
 import android.app.Activity
 import android.content.Intent
-import android.content.res.Configuration
+import android.graphics.Rect
+import android.net.Uri
 import android.os.Bundle
+import android.os.Process
+import android.text.format.DateFormat
+import android.view.GestureDetector
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.Insets
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.Toast
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import io.github.prop4n.cascade.R
-import io.github.prop4n.cascade.apps.AppEntry
-import io.github.prop4n.cascade.apps.AppRepository
-import io.github.prop4n.cascade.category.AppCategory
-import io.github.prop4n.cascade.drawer.DrawerMotion
-import io.github.prop4n.cascade.drawer.DrawerView
-import io.github.prop4n.cascade.icons.IconLoader
-import io.github.prop4n.cascade.prefsui.SettingsActivity
-import io.github.prop4n.cascade.settings.Settings
-import io.github.prop4n.cascade.settings.SharedPrefsStore
-import io.github.prop4n.cascade.sheet.SheetMenu
-import io.github.prop4n.cascade.settings.ThemePalette
-import io.github.prop4n.cascade.theme.Appearance
-import io.github.prop4n.cascade.theme.WallpaperSeeds
+import io.github.prop4n.cascade.apps.App
+import io.github.prop4n.cascade.apps.AppCatalog
+import io.github.prop4n.cascade.apps.IconCache
+import io.github.prop4n.cascade.apps.Pins
+import io.github.prop4n.cascade.core.PreferenceStore
+import io.github.prop4n.cascade.index.Sections
+import io.github.prop4n.cascade.ui.Ink
+import io.github.prop4n.cascade.ui.Type
+import io.github.prop4n.cascade.ui.dp
+import io.github.prop4n.cascade.ui.onSystemBars
+import io.github.prop4n.cascade.ui.onWallpaper
+import io.github.prop4n.cascade.wave.WaveIndexView
+import java.util.Locale
 
-class HomeActivity : Activity() {
+/**
+ * The whole launcher is this one screen: the clock, the pinned apps near the thumb, and the
+ * alphabet wave on the right edge, which swaps the list for the apps of the letter under the
+ * finger. Everything returns to the pinned apps on back, on home, and after launching an app.
+ */
+class HomeActivity : Activity(), WaveIndexView.Listener {
 
-    private lateinit var repository: AppRepository
-    private lateinit var settings: Settings
-    private lateinit var icons: IconLoader
-    private lateinit var favorites: FavoritesView
-    private lateinit var drawer: DrawerView
-    private lateinit var dragHandler: DrawerDragHandler
-    private lateinit var root: FrameLayout
-    private var sheet: SheetMenu? = null
+    private sealed interface Mode {
+        data object Pinned : Mode
+        data class Letter(val letter: Char) : Mode
+    }
+
+    private lateinit var catalog: AppCatalog
+    private lateinit var pins: Pins
+    private lateinit var icons: IconCache
+    private lateinit var adapter: AppListAdapter
+    private lateinit var list: RecyclerView
+    private lateinit var clock: LinearLayout
+    private lateinit var wave: WaveIndexView
+    private lateinit var sheet: ActionSheet
+
+    private var sections: Map<Char, List<App>> = emptyMap()
+    private var mode: Mode = Mode.Pinned
+    private var bars: Insets = Insets.NONE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        catalog = AppCatalog(this)
+        pins = Pins(PreferenceStore(this, "home"))
+        icons = IconCache(this)
+        adapter = AppListAdapter(icons, ::open, ::hold)
 
-        repository = AppRepository(this)
-        settings = Settings(SharedPrefsStore(this))
-        icons = IconLoader(this, settings::iconChoice)
+        list = HomeList(this).apply {
+            layoutManager = LinearLayoutManager(context).apply { stackFromEnd = true }
+            adapter = this@HomeActivity.adapter
+            itemAnimator = null
+            // A long letter fades out under the top edge instead of running into the status bar.
+            clipToPadding = true
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(FADE_EDGE_DP))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addOnItemTouchListener(EmptyTapListener())
+        }
+        clock = clockBlock()
+        wave = WaveIndexView(this).also { it.listener = this }
 
-        favorites = FavoritesView(this, icons, repository::launch) { entry, _ -> showAppMenu(entry) }
-        drawer = DrawerView(
-            this,
-            onLaunch = ::launchFromDrawer,
-            onLongClick = { entry, _ -> showAppMenu(entry) },
-            onMenu = ::showHomeMenu,
-            icons = icons,
-        )
-
-        root = FrameLayout(this).apply {
-            val fill = ViewGroup.LayoutParams.MATCH_PARENT
-            addView(favorites, FrameLayout.LayoutParams(fill, fill))
-            addView(drawer, FrameLayout.LayoutParams(fill, fill))
-            setOnLongClickListener {
-                showHomeMenu()
-                true
-            }
+        val root = FrameLayout(this).apply {
+            addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(clock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+            addView(wave, FrameLayout.LayoutParams(dp(WAVE_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
+        }
+        root.onSystemBars { insets ->
+            bars = insets
+            clock.setPadding(dp(SIDE_DP), insets.top + dp(32), dp(SIDE_DP), 0)
+            fitList()
+            wave.setBottomInset(insets.bottom)
         }
         setContentView(root)
+        sheet = ActionSheet(root)
 
-        val shiftPx = HOME_SHIFT_DP * resources.displayMetrics.density
-        drawer.onProgress = { p ->
-            favorites.alpha = DrawerMotion.homeAlpha(p)
-            favorites.translationY = DrawerMotion.homeShift(p) * shiftPx
-        }
-        dragHandler = DrawerDragHandler(this, drawer) { event ->
-            val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
-            super.dispatchTouchEvent(cancel)
-            cancel.recycle()
-        }
-
-        settings.addListener { render() }
-        repository.addListener { apps ->
-            drawer.submit(apps)
+        catalog.start { apps ->
+            sections = Sections.group(apps) { it.label }
+            wave.setLetters(sections.keys.toList())
             render()
         }
-        render()
-        repository.start()
     }
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (sheet?.isShowing == true) return super.dispatchTouchEvent(event)
-        if (dragHandler.onTouch(event)) return true
-        return super.dispatchTouchEvent(event)
+    override fun onDestroy() {
+        catalog.stop()
+        super.onDestroy()
     }
 
-    override fun onResume() {
-        super.onResume()
-        render()
+    override fun onStop() {
+        super.onStop()
+        // Coming back to the launcher always starts from the pinned apps.
+        sheet.dismiss()
+        if (mode != Mode.Pinned) {
+            mode = Mode.Pinned
+            render()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        drawer.close()
+        sheet.dismiss()
+        showPinned()
     }
 
-    @Deprecated("Back only closes the drawer; a launcher has nowhere else to go.")
+    @Deprecated("The launcher has nowhere to go back to; back steps out of a letter or a sheet.")
     override fun onBackPressed() {
-        if (sheet?.isShowing == true) sheet?.dismiss() else drawer.close()
+        if (sheet.isShowing) sheet.dismiss() else showPinned()
     }
 
-    override fun onDestroy() {
-        repository.stop()
-        super.onDestroy()
+    override fun onScrub(letter: Char) {
+        mode = Mode.Letter(letter)
+        render()
     }
 
-    private fun appearance(): Appearance {
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
-        val seed = if (settings.themePalette == ThemePalette.WALLPAPER) WallpaperSeeds.read(this) else null
-        return Appearance.from(settings, night, seed)
-    }
+    override fun onRelease(letter: Char) = Unit
 
     private fun render() {
-        val appearance = appearance()
-        favorites.submit(settings.favorites.mapNotNull(repository::find), appearance)
-        drawer.setAppearance(appearance)
-    }
-
-    private fun launchFromDrawer(entry: AppEntry) {
-        repository.launch(entry)
-        drawer.close()
-    }
-
-    private fun showAppMenu(entry: AppEntry) {
-        val appearance = appearance()
-        val pinned = entry.key in settings.favorites
-        val pin = if (pinned) {
-            SheetMenu.Item(R.drawable.ic_star_off, getString(R.string.unpin)) { settings.removeFavorite(entry.key) }
-        } else {
-            SheetMenu.Item(R.drawable.ic_star, getString(R.string.pin)) {
-                if (!settings.addFavorite(entry.key)) {
-                    Toast.makeText(this, R.string.home_full, Toast.LENGTH_SHORT).show()
+        val items = when (val current = mode) {
+            Mode.Pinned -> {
+                val pinned = pins.keys.mapNotNull(catalog::find)
+                if (pinned.isEmpty()) {
+                    listOf(AppListAdapter.Item.Hint(getString(R.string.hint_empty)))
+                } else {
+                    pinned.map { AppListAdapter.Item.Entry(it) }
                 }
             }
+            is Mode.Letter -> listOf(AppListAdapter.Item.Heading(current.letter)) +
+                sections[current.letter].orEmpty().map { AppListAdapter.Item.Entry(it) }
         }
-        val change = SheetMenu.Item(R.drawable.ic_apps, getString(R.string.change_icon)) { showIconPicker(entry) }
-        val info = SheetMenu.Item(R.drawable.ic_info, getString(R.string.app_info)) { repository.showAppInfo(entry) }
-        openSheet(appearance).show(
-            entry.label,
-            icons.load(entry, appearance, sizeDp = MENU_ICON_DP),
-            listOf(pin, change, info),
-        )
+        adapter.submit(items)
+        fitList()
+        // Pinned apps sit at the bottom by the thumb; a letter opens on its heading.
+        list.scrollToPosition(if (mode == Mode.Pinned) items.size - 1 else 0)
+        clock.animate().alpha(if (mode == Mode.Pinned) 1f else 0f).setDuration(CLOCK_FADE_MS).start()
     }
 
-    private fun showIconPicker(entry: AppEntry) {
-        val appearance = appearance()
-        val glyphs = AppCategory.entries.map { it to icons.glyph(it, appearance, SheetMenu.glyphTilePx(root)) }
-        openSheet(appearance).showIconPicker(
-            entry.label,
-            icons.load(entry, appearance, sizeDp = MENU_ICON_DP),
-            settings.iconChoice(entry.key),
-            glyphs,
-        ) { choice -> settings.setIconChoice(entry.key, choice) }
+    /** Below the clock for the pinned apps; a letter takes the whole height, the clock steps aside. */
+    private fun fitList() {
+        val top = bars.top + dp(if (mode == Mode.Pinned) LIST_TOP_DP else LETTER_TOP_DP)
+        list.setPadding(dp(SIDE_DP - 8), top, dp(LIST_END_DP), bars.bottom + dp(20))
     }
 
-    private fun showHomeMenu() {
-        val settingsItem = SheetMenu.Item(R.drawable.ic_settings, getString(R.string.menu_settings)) {
-            startActivity(Intent(this, SettingsActivity::class.java))
+    private fun showPinned() {
+        if (mode == Mode.Pinned) return
+        mode = Mode.Pinned
+        list.animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction {
+            render()
+            list.animate().alpha(1f).setDuration(FADE_IN_MS).start()
+        }.start()
+    }
+
+    private fun open(app: App, row: View) {
+        catalog.launch(app, row.boundsOnScreen())
+    }
+
+    private fun hold(app: App, row: View) {
+        val pinned = app.key in pins
+        val actions = buildList {
+            if (pinned) {
+                add(ActionSheet.Action(R.drawable.ic_pin, getString(R.string.action_unpin)) {
+                    pins.unpin(app.key)
+                    render()
+                })
+            } else {
+                add(ActionSheet.Action(R.drawable.ic_pin, getString(R.string.action_pin)) {
+                    if (pins.pin(app.key)) render() else toast(R.string.home_full)
+                })
+            }
+            add(ActionSheet.Action(R.drawable.ic_info, getString(R.string.action_info)) {
+                catalog.showDetails(app, row.boundsOnScreen())
+            })
+            if (app.user == Process.myUserHandle()) {
+                add(ActionSheet.Action(R.drawable.ic_uninstall, getString(R.string.action_uninstall)) {
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
+                })
+            }
         }
-        openSheet(appearance()).show(getString(R.string.app_name), null, listOf(settingsItem))
+        sheet.show(app.label, icons.get(app, dp(44)), actions)
     }
 
-    private fun openSheet(appearance: Appearance): SheetMenu =
-        SheetMenu(root, appearance.palette).also { sheet = it }
+    private fun clockBlock() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(TextClock(context).apply {
+            typeface = Type.light
+            textSize = 76f
+            includeFontPadding = false
+            onWallpaper()
+        })
+        addView(TextClock(context).apply {
+            val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM")
+            format12Hour = pattern
+            format24Hour = pattern
+            typeface = Type.medium
+            textSize = 17f
+            setPadding(dp(2), dp(4), 0, 0)
+            onWallpaper(Ink.TEXT_MUTED)
+        })
+    }
+
+    /** A tap on the list's empty space steps out of a letter, like a tap on the wallpaper. */
+    private inner class EmptyTapListener : RecyclerView.SimpleOnItemTouchListener() {
+        private val taps = GestureDetector(this@HomeActivity, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (list.findChildViewUnder(e.x, e.y) == null) showPinned()
+                return false
+            }
+        })
+
+        override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+            taps.onTouchEvent(e)
+            return false
+        }
+    }
+
+    private fun View.boundsOnScreen(): Rect {
+        val location = IntArray(2).also(::getLocationOnScreen)
+        return Rect(location[0], location[1], location[0] + width, location[1] + height)
+    }
+
+    private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
 
     private companion object {
-        const val MENU_ICON_DP = 40
-        const val HOME_SHIFT_DP = 48
+        const val SIDE_DP = 28
+        const val LIST_TOP_DP = 190
+        const val LIST_END_DP = 92
+        const val WAVE_WIDTH_DP = 150
+        const val LETTER_TOP_DP = 20
+        const val FADE_EDGE_DP = 56
+        const val CLOCK_FADE_MS = 180L
+        const val FADE_OUT_MS = 90L
+        const val FADE_IN_MS = 170L
     }
 }

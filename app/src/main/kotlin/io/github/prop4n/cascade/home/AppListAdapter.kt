@@ -1,58 +1,123 @@
 package io.github.prop4n.cascade.home
 
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import io.github.prop4n.cascade.apps.AppEntry
-import io.github.prop4n.cascade.icons.IconLoader
-import io.github.prop4n.cascade.theme.Appearance
+import io.github.prop4n.cascade.apps.App
+import io.github.prop4n.cascade.apps.IconCache
+import io.github.prop4n.cascade.ui.Ink
+import io.github.prop4n.cascade.ui.Type
+import io.github.prop4n.cascade.ui.dp
+import io.github.prop4n.cascade.ui.onWallpaper
 
+/** The one list of the home screen: the pinned apps, or the apps of the letter under the thumb. */
 class AppListAdapter(
-    private val icons: IconLoader,
-    private val onClick: (AppEntry) -> Unit,
-    private val onLongClick: (AppEntry, View) -> Unit,
-) : RecyclerView.Adapter<AppListAdapter.Holder>() {
+    private val icons: IconCache,
+    private val onOpen: (App, View) -> Unit,
+    private val onHold: (App, View) -> Unit,
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    private var items: List<AppEntry> = emptyList()
-    private var appearance: Appearance? = null
-
-    fun submit(newItems: List<AppEntry>) {
-        items = newItems
-        notifyDataSetChanged()
+    sealed interface Item {
+        data class Heading(val letter: Char) : Item
+        data class Entry(val app: App) : Item
+        data class Hint(val text: String) : Item
     }
 
-    fun setAppearance(newAppearance: Appearance) {
-        appearance = newAppearance
+    private var items: List<Item> = emptyList()
+
+    fun submit(newItems: List<Item>) {
+        items = newItems
         notifyDataSetChanged()
     }
 
     override fun getItemCount() = items.size
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(AppRow(parent.context))
+    override fun getItemViewType(position: Int) = when (items[position]) {
+        is Item.Heading -> HEADING
+        is Item.Entry -> ENTRY
+        is Item.Hint -> HINT
+    }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
-        val entry = items[position]
-        val row = holder.row
-        val a = appearance
-        if (a != null) {
-            val density = row.resources.displayMetrics.density
-            val iconDp = a.iconSizeDp
-            val textDp = a.drawerSizeSp * ROW_HEIGHT_PER_SP
-            val height = (maxOf(textDp, (iconDp + ICON_VERTICAL_PADDING_DP).toFloat()) * density).toInt()
-            row.bind(entry.label, a, a.drawerSizeSp, height, icons.load(entry, a))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val context = parent.context
+        val view = when (viewType) {
+            HEADING -> TextView(context).apply {
+                typeface = Type.light
+                textSize = 56f
+                includeFontPadding = false
+                setPadding(0, 0, 0, context.dp(10))
+                onWallpaper()
+            }
+            HINT -> TextView(context).apply {
+                typeface = Type.regular
+                textSize = 15f
+                setLineSpacing(context.dp(4).toFloat(), 1f)
+                onWallpaper(Ink.TEXT_MUTED)
+            }
+            else -> EntryRow(context)
         }
-        row.setOnClickListener { onClick(entry) }
-        row.setOnLongClickListener {
-            onLongClick(entry, it)
-            true
+        view.layoutParams = RecyclerView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        return object : RecyclerView.ViewHolder(view) {}
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val item = items[position]) {
+            is Item.Heading -> (holder.itemView as TextView).text = item.letter.toString()
+            is Item.Hint -> (holder.itemView as TextView).text = item.text
+            is Item.Entry -> (holder.itemView as EntryRow).bind(item.app)
         }
     }
 
-    class Holder(val row: AppRow) : RecyclerView.ViewHolder(row)
+    private inner class EntryRow(context: android.content.Context) : LinearLayout(context) {
+
+        private val iconSize = context.dp(ICON_DP)
+        private val icon = ImageView(context)
+        private val label = TextView(context).apply {
+            typeface = Type.medium
+            textSize = 22f
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            onWallpaper()
+        }
+
+        init {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(ROW_DP)
+            val radius = context.dp(18).toFloat()
+            val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Ink.TEXT) }
+            background = RippleDrawable(ColorStateList.valueOf(Ink.PRESSED), null, mask)
+            addView(icon, LayoutParams(iconSize, iconSize).apply { marginEnd = context.dp(18) })
+            addView(label, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        fun bind(app: App) {
+            label.text = app.label
+            icon.setImageBitmap(icons.get(app, iconSize))
+            setOnClickListener { onOpen(app, this) }
+            setOnLongClickListener {
+                onHold(app, this)
+                true
+            }
+        }
+    }
 
     private companion object {
-        /** Row height as a multiple of the text size, so large text keeps its breathing room. */
-        const val ROW_HEIGHT_PER_SP = 2.4f
-        const val ICON_VERTICAL_PADDING_DP = 20
+        const val HEADING = 0
+        const val ENTRY = 1
+        const val HINT = 2
+        const val ICON_DP = 40
+        const val ROW_DP = 60
     }
 }
