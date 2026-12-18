@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.prop4n.cascade.R
+import io.github.prop4n.cascade.notifications.NotificationStore
 import io.github.prop4n.cascade.ui.ColorMath
 import io.github.prop4n.cascade.ui.Ink
 import io.github.prop4n.cascade.ui.Look
@@ -164,6 +165,11 @@ class SettingsLayer(
     }
 
     private var page: Page? = null
+
+    /** Rebuilds the open page, for state that changes outside the app such as notification access. */
+    fun refresh() {
+        if (isOpen) fillPanel()
+    }
 
     /** Steps back out of a category; returns false when already on the list of categories. */
     fun back(): Boolean {
@@ -359,6 +365,7 @@ class SettingsLayer(
     }
 
     private fun LinearLayout.homePage(palette: Palette) {
+        addView(notificationRows(palette))
         addView(switches(
             palette,
             R.string.pref_clock to (prefs.showClock to { v: Boolean -> prefs.showClock = v }),
@@ -366,6 +373,36 @@ class SettingsLayer(
             R.string.pref_wave to (prefs.showWave to { v: Boolean -> prefs.showWave = v }),
             R.string.pref_status_bar to (prefs.showStatusBar to { v: Boolean -> prefs.showStatusBar = v }),
         ))
+    }
+
+    /**
+     * Notifications need an access only the user can grant, in system settings. Turning the
+     * switch on without it leads there; the hint under it says what is missing.
+     */
+    private fun notificationRows(palette: Palette): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, context.dp(8), 0, 0)
+        val granted = NotificationStore.hasAccess(context)
+        val hint = if (granted) null else context.getString(R.string.notifications_need_access)
+        addView(switchRow(palette, R.string.pref_notifications, granted && prefs.showNotifications, hint) { on ->
+            prefs.showNotifications = on
+            if (on && !NotificationStore.hasAccess(context)) openNotificationAccess()
+        })
+        addView(switchRow(palette, R.string.pref_notification_content, prefs.notificationContent,
+            context.getString(R.string.pref_notification_content_hint)) { prefs.notificationContent = it })
+    }
+
+    private fun openNotificationAccess() {
+        val component = NotificationStore.listenerComponent(context)
+        val detail = android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString())
+        val list = android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) detail else list
+        try {
+            context.startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            context.startActivity(list)
+        }
     }
 
     private fun LinearLayout.gesturesPage(palette: Palette) {
@@ -429,10 +466,10 @@ class SettingsLayer(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, context.dp(14), 0, 0)
-            rows.forEach { (title, state) -> addView(switchRow(palette, title, state.first, state.second)) }
+            rows.forEach { (title, state) -> addView(switchRow(palette, title, state.first, save = state.second)) }
         }
 
-    private fun switchRow(palette: Palette, titleRes: Int, initial: Boolean, save: (Boolean) -> Unit): View {
+    private fun switchRow(palette: Palette, titleRes: Int, initial: Boolean, hint: String? = null, save: (Boolean) -> Unit): View {
         val toggle = Toggle(context, palette, initial) {
             save(it)
             onChanged()
@@ -440,12 +477,24 @@ class SettingsLayer(
         return LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = context.dp(56)
+            setPadding(0, context.dp(6), 0, context.dp(6))
             setOnClickListener { toggle.toggle() }
-            addView(TextView(context).apply {
-                setText(titleRes)
-                textSize = 17f
-                typeface = Type.regular
-                setTextColor(Ink.TEXT)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(context).apply {
+                    setText(titleRes)
+                    textSize = 17f
+                    typeface = Type.regular
+                    setTextColor(Ink.TEXT)
+                })
+                if (hint != null) {
+                    addView(TextView(context).apply {
+                        text = hint
+                        textSize = 13f
+                        setTextColor(Ink.TEXT_MUTED)
+                        setPadding(0, context.dp(2), context.dp(12), 0)
+                    })
+                }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(toggle)
         }

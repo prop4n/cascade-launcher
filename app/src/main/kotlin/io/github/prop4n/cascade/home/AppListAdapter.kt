@@ -43,6 +43,9 @@ class AppListAdapter(
             notifyDataSetChanged()
         }
 
+    /** The line under an app's name, such as its notifications; null shows nothing. */
+    var subtitle: ((App) -> String?)? = null
+
     /** Called when a row's handle is touched, to hand the row to the drag helper. */
     var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
     private var ink = WallpaperInk.LIGHT
@@ -74,6 +77,8 @@ class AppListAdapter(
     }
 
     fun isEntry(position: Int) = items.getOrNull(position) is Item.Entry
+
+    fun appAt(position: Int): App? = (items.getOrNull(position) as? Item.Entry)?.app
 
     override fun getItemCount() = items.size
 
@@ -134,6 +139,13 @@ class AppListAdapter(
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
         }
+        private val note = TextView(context).apply {
+            typeface = Type.regular
+            textSize = NOTE_SP
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = GONE
+        }
 
         init {
             orientation = HORIZONTAL
@@ -142,7 +154,11 @@ class AppListAdapter(
             // Every row keeps the same inner margin, so a highlighted row lines up with the others.
             setPadding(context.dp(ROW_INSET_DP), 0, context.dp(ROW_INSET_DP), 0)
             addView(icon, LayoutParams(iconSize, iconSize).apply { marginEnd = context.dp(18) })
-            addView(label, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(label)
+                addView(note)
+            }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(handle, LayoutParams(context.dp(HANDLE_DP), context.dp(HANDLE_DP)))
         }
 
@@ -186,6 +202,10 @@ class AppListAdapter(
             label.text = app.label
             label.textSize = labelSp
             label.onWallpaper(ink)
+            val line = subtitle?.invoke(app)
+            note.visibility = if (line == null) GONE else VISIBLE
+            note.text = line
+            note.onWallpaper(ink, muted = true)
             icon.visibility = if (showIcons) VISIBLE else GONE
             boundKey = app.key
             if (showIcons) showIcon(app) else icon.setImageDrawable(null)
@@ -207,5 +227,6 @@ class AppListAdapter(
         const val ICON_FADE_MS = 120L
         const val ROW_INSET_DP = 8
         const val HANDLE_DP = 44
+        const val NOTE_SP = 14f
     }
 }

@@ -32,9 +32,12 @@ import io.github.prop4n.cascade.apps.App
 import io.github.prop4n.cascade.apps.AppCatalog
 import io.github.prop4n.cascade.apps.IconCache
 import io.github.prop4n.cascade.apps.Pins
+import io.github.prop4n.cascade.apps.Shortcuts
 import io.github.prop4n.cascade.core.PreferenceStore
 import io.github.prop4n.cascade.icons.IconLook
 import io.github.prop4n.cascade.index.Sections
+import io.github.prop4n.cascade.notifications.NotificationStore
+import io.github.prop4n.cascade.notifications.Notifications
 import io.github.prop4n.cascade.search.SearchLayer
 import io.github.prop4n.cascade.settings.FavoritesPosition
 import io.github.prop4n.cascade.settings.Prefs
@@ -77,6 +80,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private lateinit var stage: FrameLayout
     private lateinit var root: FrameLayout
     private lateinit var sheet: ActionSheet
+    private lateinit var quick: QuickPanel
+    private lateinit var shortcuts: Shortcuts
     private lateinit var search: SearchLayer
     private lateinit var settings: SettingsLayer
 
@@ -92,6 +97,12 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         applyPrefs()
     }
 
+    /** Notifications and the passing minutes both change the lines under the apps. */
+    private val notificationsListener = NotificationStore.Listener { adapter.notifyDataSetChanged() }
+    private val minuteTick = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) = adapter.notifyDataSetChanged()
+    }
+
     // The swipe that opens search.
     private var downX = 0f
     private var downY = 0f
@@ -103,7 +114,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         pins = Pins(PreferenceStore(this, "home"))
         prefs = Prefs(PreferenceStore(this, "prefs"))
         icons = IconCache(this)
+        shortcuts = Shortcuts(this)
         adapter = AppListAdapter(icons, ::open, ::hold)
+        adapter.subtitle = ::notificationLine
         wallpaper = WallpaperReader.read(this)
 
         list = HomeList(this).apply {
@@ -116,6 +129,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             setFadingEdgeLength(dp(FADE_EDGE_DP))
             overScrollMode = View.OVER_SCROLL_NEVER
             onEmptyTap(longPress = ::showHomeMenu, tap = ::showPinned)
+            addOnItemTouchListener(RowSwipe(this, { !reordering && this@HomeActivity.adapter.isEntry(it) }) { row, position ->
+                this@HomeActivity.adapter.appAt(position)?.let { showQuick(it, row) }
+            })
         }
         dragHelper = ItemTouchHelper(ReorderCallback()).also { it.attachToRecyclerView(list) }
         adapter.onStartDrag = { dragHelper.startDrag(it) }
@@ -145,6 +161,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         setContentView(root)
         search = SearchLayer(root, icons, ::open, ::hold, ::stepBack)
         sheet = ActionSheet(root)
+        quick = QuickPanel(root)
         settings = SettingsLayer(root, stage, prefs, ::look, { wallpaper }, ::applyPrefs)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -164,12 +181,29 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         }
         catalog.stop()
         icons.close()
+        shortcuts.close()
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
+        NotificationStore.addListener(notificationsListener)
+        registerReceiver(minuteTick, android.content.IntentFilter(Intent.ACTION_TIME_TICK))
         applyPrefs()
+        settings.refresh()
+    }
+
+    override fun onPause() {
+        NotificationStore.removeListener(notificationsListener)
+        unregisterReceiver(minuteTick)
+        super.onPause()
+    }
+
+    /** "2 new · 7 min" under an app, or nothing when it has no notifications or they are turned off. */
+    private fun notificationLine(app: App): String? {
+        if (!prefs.showNotifications) return null
+        val summary = NotificationStore.summaries["${app.profile}/${app.component.packageName}"] ?: return null
+        return Notifications.describe(summary, System.currentTimeMillis(), prefs.notificationContent)
     }
 
     override fun onStop() {
@@ -197,6 +231,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     override fun onBackPressed() {
         when {
             sheet.isShowing -> sheet.dismiss()
+            quick.isShowing -> quick.dismiss()
             reordering -> stopReordering()
             settings.isOpen -> if (!settings.back()) settings.close()
             search.isOpen -> search.close()
@@ -209,7 +244,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
      * gesture while it still has something to scroll in that direction.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (search.isOpen || sheet.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
+        if (search.isOpen || sheet.isShowing || quick.isShowing || settings.isOpen || reordering) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -354,6 +389,21 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
 
     private fun open(app: App, row: View) {
         catalog.launch(app, row.boundsOnScreen())
+    }
+
+    /** Swiping an app to the right shows what it has waiting and its shortcuts. */
+    private fun showQuick(app: App, row: View) {
+        val waiting = NotificationStore.forApp("${app.profile}/${app.component.packageName}")
+        shortcuts.load(app, dp(QUICK_ICON_DP)) { found ->
+            if (quick.isShowing || sheet.isShowing || settings.isOpen || !row.isAttachedToWindow) return@load
+            val content = QuickPanel.Content(
+                notifications = waiting,
+                shortcuts = found,
+                onNotification = { if (!NotificationStore.open(it)) catalog.launch(app, row.boundsOnScreen()) },
+                onShortcut = { shortcut, view -> shortcuts.launch(shortcut, view.boundsOnScreen()) },
+            )
+            quick.show(row, list.paddingStart, content, look().palette)
+        }
     }
 
     private fun hold(app: App, row: View) {
@@ -545,6 +595,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
 
     private companion object {
+        const val QUICK_ICON_DP = 28
         const val CLOCK_TOP_DP = 32
         const val ROW_INSET_DP = 8
         const val LIST_TOP_DP = 190

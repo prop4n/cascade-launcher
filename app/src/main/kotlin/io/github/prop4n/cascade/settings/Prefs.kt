@@ -84,6 +84,16 @@ class Prefs(private val store: KeyValueStore) {
         get() = number(KEY_ICON_GAP, ICON_GAP)
         set(value) = putNumber(KEY_ICON_GAP, value, ICON_GAP)
 
+    /** Show a line under apps that have notifications (needs notification access). */
+    var showNotifications: Boolean
+        get() = flag(KEY_NOTIFICATIONS, true)
+        set(value) = store.put(KEY_NOTIFICATIONS, value.toString())
+
+    /** Show who wrote and what, rather than only how many. Off by default: the home screen is seen by others. */
+    var notificationContent: Boolean
+        get() = flag(KEY_NOTIFICATION_CONTENT, false)
+        set(value) = store.put(KEY_NOTIFICATION_CONTENT, value.toString())
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -129,6 +139,8 @@ class Prefs(private val store: KeyValueStore) {
         private const val KEY_SEARCH = "search_gesture"
         private const val KEY_LABEL_SIZE = "label_size"
         private const val KEY_ICONS = "show_icons"
+        private const val KEY_NOTIFICATIONS = "show_notifications"
+        private const val KEY_NOTIFICATION_CONTENT = "notification_content"
         private const val KEY_ICON_STYLE = "icon_style"
         private const val KEY_WAVE = "show_wave"
         private const val KEY_STATUS_BAR = "show_status_bar"

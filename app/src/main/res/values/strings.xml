@@ -60,4 +60,10 @@
     <string name="summary_bare">Nothing but your apps</string>
     <string name="summary_haptics_on">Haptic ticks</string>
     <string name="summary_haptics_off">No haptics</string>
+    <string name="pref_notifications">Notifications under apps</string>
+    <string name="notifications_need_access">Needs notification access, granted in system settings</string>
+    <string name="pref_notification_content">Show what they say</string>
+    <string name="pref_notification_content_hint">Off: only how many and how long ago</string>
+    <string name="quick_empty">No shortcuts</string>
+    <string name="quick_notification">Notification</string>
 </resources>

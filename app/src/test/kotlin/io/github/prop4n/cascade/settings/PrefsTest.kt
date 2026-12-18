@@ -103,4 +103,11 @@ class PrefsTest {
         assertEquals(Prefs.SIDE_MARGIN.default, prefs.sideMarginDp)
         assertEquals(Prefs.ICON_GAP.default, prefs.iconGapDp)
     }
+
+    @Test
+    fun notificationsShowButTheirContentStaysPrivateByDefault() {
+        val prefs = Prefs(MemoryStore())
+        assertTrue(prefs.showNotifications)
+        assertFalse(prefs.notificationContent)
+    }
 }
