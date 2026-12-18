@@ -138,7 +138,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         }
         root.onSystemBars { insets ->
             bars = insets
-            clock.setPadding(dp(SIDE_DP), insets.top + dp(32), dp(SIDE_DP), 0)
+            clock.setPadding(dp(prefs.sideMarginDp), insets.top + dp(CLOCK_TOP_DP + prefs.topSpaceDp), dp(prefs.sideMarginDp), 0)
             fitList()
             wave.setBottomInset(insets.bottom)
         }
@@ -198,7 +198,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         when {
             sheet.isShowing -> sheet.dismiss()
             reordering -> stopReordering()
-            settings.isOpen -> settings.close()
+            settings.isOpen -> if (!settings.back()) settings.close()
             search.isOpen -> search.close()
             else -> showPinned()
         }
@@ -250,8 +250,11 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun applyPrefs() {
         val look = look()
         icons.look = IconLook(prefs.iconStyle, look.palette.accent, look.palette.onAccent)
-        adapter.restyle(look.ink, prefs.labelSize.sp, prefs.showIcons, look.palette.highlight)
-        search.setLook(look.palette, prefs.labelSize.sp, prefs.showIcons)
+        val rowHeight = dp(prefs.rowHeightDp)
+        val iconGap = dp(prefs.iconGapDp)
+        adapter.restyle(look.ink, prefs.labelSize.sp, prefs.showIcons, look.palette.highlight, rowHeight, iconGap)
+        search.setLook(look.palette, prefs.labelSize.sp, prefs.showIcons, rowHeight, iconGap)
+        clock.setPadding(dp(prefs.sideMarginDp), bars.top + dp(CLOCK_TOP_DP + prefs.topSpaceDp), dp(prefs.sideMarginDp), 0)
         wave.ink = look.ink
         wave.haptics = prefs.waveHaptics
         clockTime.onWallpaper(look.ink)
@@ -290,6 +293,9 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun fitList() {
         val params = list.layoutParams as FrameLayout.LayoutParams
         val manager = list.layoutManager as LinearLayoutManager
+        // Rows carry an inner margin, so the list starts that much earlier and icons line up with the clock.
+        val start = dp((prefs.sideMarginDp - ROW_INSET_DP).coerceAtLeast(0))
+        val end = if (prefs.showWave) dp(LIST_END_DP) else dp(prefs.sideMarginDp)
         if (mode == Mode.Pinned) {
             val clockShown = prefs.showClock
             params.height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -298,16 +304,16 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                 FavoritesPosition.MIDDLE -> Gravity.CENTER_VERTICAL
                 FavoritesPosition.BOTTOM -> Gravity.BOTTOM
             }
-            params.topMargin = bars.top + dp(if (clockShown) LIST_TOP_DP else LIST_TOP_BARE_DP)
+            params.topMargin = bars.top + dp(prefs.topSpaceDp + if (clockShown) LIST_TOP_DP else LIST_TOP_BARE_DP)
             params.bottomMargin = bars.bottom + dp(20)
-            list.setPadding(dp(SIDE_DP - 16), 0, dp(LIST_END_DP), 0)
+            list.setPadding(start, 0, end, 0)
             manager.stackFromEnd = prefs.favoritesPosition == FavoritesPosition.BOTTOM
         } else {
             params.height = ViewGroup.LayoutParams.MATCH_PARENT
             params.gravity = Gravity.TOP
             params.topMargin = 0
             params.bottomMargin = 0
-            list.setPadding(dp(SIDE_DP - 16), bars.top + dp(LETTER_TOP_DP), dp(LIST_END_DP), bars.bottom + dp(20))
+            list.setPadding(start, bars.top + dp(LETTER_TOP_DP), end, bars.bottom + dp(20))
             manager.stackFromEnd = true
         }
         list.layoutParams = params
@@ -362,7 +368,7 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
                 })
             } else {
                 add(ActionSheet.Action(R.drawable.ic_pin, getString(R.string.action_pin)) {
-                    if (pins.pin(app.key)) render() else toast(R.string.home_full)
+                    if (pins.pin(app.key)) welcomePinned(app.key) else toast(R.string.home_full)
                 })
             }
             if (pinned && pins.keys.size > 1) {
@@ -378,6 +384,34 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
             }
         }
         sheet.show(app.label, icons.get(app, dp(44)), actions, look().palette)
+    }
+
+    /**
+     * After pinning from a letter or from search, go home and greet the new row: it springs into
+     * place with a flash of light and a confirming tick, so you see where it landed.
+     */
+    private fun welcomePinned(key: String) {
+        if (search.isOpen) search.close()
+        mode = Mode.Pinned
+        render()
+        list.alpha = 1f
+        list.post {
+            val position = pins.keys.indexOf(key)
+            val row = list.findViewHolderForAdapterPosition(position)?.itemView ?: return@post
+            row.scaleX = WELCOME_START_SCALE
+            row.scaleY = WELCOME_START_SCALE
+            row.alpha = 0f
+            row.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(WELCOME_MS)
+                .setInterpolator(android.view.animation.OvershootInterpolator(WELCOME_OVERSHOOT)).start()
+            row.isPressed = true
+            row.postDelayed({ row.isPressed = false }, WELCOME_FLASH_MS)
+            val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.view.HapticFeedbackConstants.CONFIRM
+            } else {
+                android.view.HapticFeedbackConstants.LONG_PRESS
+            }
+            row.performHapticFeedback(confirm)
+        }
     }
 
     /** Long-press on the wallpaper: the launcher's own menu. */
@@ -511,7 +545,8 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
     private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
 
     private companion object {
-        const val SIDE_DP = 28
+        const val CLOCK_TOP_DP = 32
+        const val ROW_INSET_DP = 8
         const val LIST_TOP_DP = 190
         const val LIST_TOP_BARE_DP = 24
         const val LETTER_TOP_DP = 20
@@ -524,6 +559,10 @@ class HomeActivity : Activity(), WaveIndexView.Listener {
         const val REORDER_CLOCK_ALPHA = 0.35f
         const val LIFT_SCALE = 1.04f
         const val LIFT_MS = 120L
+        const val WELCOME_START_SCALE = 0.7f
+        const val WELCOME_MS = 460L
+        const val WELCOME_OVERSHOOT = 2.2f
+        const val WELCOME_FLASH_MS = 380L
         const val FADE_OUT_MS = 90L
         const val FADE_IN_MS = 170L
     }

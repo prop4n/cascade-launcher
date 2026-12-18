@@ -2,6 +2,8 @@ package io.github.prop4n.cascade.settings
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
+import android.widget.SeekBar
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -211,5 +213,59 @@ class ThemeSwatches(
 
     private companion object {
         const val DISC_DP = 48
+    }
+}
+
+
+/** A titled slider that snaps to [step] and shows its value in dp. */
+class ValueSlider(
+    context: Context,
+    palette: Palette,
+    title: String,
+    range: Prefs.Range,
+    step: Int,
+    value: Int,
+    private val onChange: (Int) -> Unit,
+) : LinearLayout(context) {
+
+    init {
+        orientation = VERTICAL
+        val scale = SliderScale(range.min, range.max, step)
+        val readout = TextView(context).apply {
+            text = context.getString(io.github.prop4n.cascade.R.string.value_dp, value)
+            textSize = 15f
+            typeface = Type.medium
+            setTextColor(Ink.TEXT_MUTED)
+        }
+        addView(LinearLayout(context).apply {
+            addView(TextView(context).apply {
+                text = title
+                textSize = 17f
+                typeface = Type.regular
+                setTextColor(Ink.TEXT)
+            }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(readout)
+        })
+        addView(SeekBar(context).apply {
+            max = scale.positions
+            progress = scale.positionOf(value)
+            progressTintList = ColorStateList.valueOf(palette.accent)
+            thumbTintList = ColorStateList.valueOf(palette.accent)
+            progressBackgroundTintList = ColorStateList.valueOf(palette.control)
+            setPadding(context.dp(10), context.dp(12), context.dp(10), context.dp(4))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, position: Int, fromUser: Boolean) {
+                    val v = scale.valueAt(position)
+                    readout.text = context.getString(io.github.prop4n.cascade.R.string.value_dp, v)
+                    if (fromUser) {
+                        bar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onChange(v)
+                    }
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 }

@@ -78,4 +78,29 @@ class PrefsTest {
         assertTrue(LabelSize.SMALL.sp < LabelSize.MEDIUM.sp)
         assertTrue(LabelSize.MEDIUM.sp < LabelSize.LARGE.sp)
     }
+
+    @Test
+    fun spacingStartsAtItsDefaults() {
+        val prefs = Prefs(MemoryStore())
+        assertEquals(Prefs.ROW_HEIGHT.default, prefs.rowHeightDp)
+        assertEquals(Prefs.SIDE_MARGIN.default, prefs.sideMarginDp)
+        assertEquals(Prefs.TOP_SPACE.default, prefs.topSpaceDp)
+        assertEquals(Prefs.ICON_GAP.default, prefs.iconGapDp)
+    }
+
+    @Test
+    fun spacingIsKeptWithinItsBounds() {
+        val prefs = Prefs(MemoryStore())
+        prefs.sideMarginDp = 500
+        prefs.rowHeightDp = 1
+        assertEquals(Prefs.SIDE_MARGIN.max, prefs.sideMarginDp)
+        assertEquals(Prefs.ROW_HEIGHT.min, prefs.rowHeightDp)
+    }
+
+    @Test
+    fun storedSpacingOutsideItsBoundsReadsAsTheDefault() {
+        val prefs = Prefs(MemoryStore(mutableMapOf("side_margin" to "9999", "icon_gap" to "wide")))
+        assertEquals(Prefs.SIDE_MARGIN.default, prefs.sideMarginDp)
+        assertEquals(Prefs.ICON_GAP.default, prefs.iconGapDp)
+    }
 }

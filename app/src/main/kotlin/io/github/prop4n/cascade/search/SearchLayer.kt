@@ -160,9 +160,9 @@ class SearchLayer(
     }
 
     /** Results sit on a dark scrim, so they always use light text; the bar takes the panel color. */
-    fun setLook(palette: Palette, labelSp: Float, showIcons: Boolean) {
+    fun setLook(palette: Palette, labelSp: Float, showIcons: Boolean, rowHeightPx: Int, iconGapPx: Int) {
         barFill.setColor(palette.panel)
-        adapter.restyle(WallpaperInk.LIGHT, labelSp, showIcons, palette.highlight)
+        adapter.restyle(WallpaperInk.LIGHT, labelSp, showIcons, palette.highlight, rowHeightPx, iconGapPx)
     }
 
     fun open() {

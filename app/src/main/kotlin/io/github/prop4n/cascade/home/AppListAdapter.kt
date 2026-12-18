@@ -49,13 +49,17 @@ class AppListAdapter(
     private var labelSp = DEFAULT_LABEL_SP
     private var showIcons = true
     private var highlight = 0
+    private var rowHeightPx = 0
+    private var iconGapPx = 0
 
     /** Applies the user's look to every row. */
-    fun restyle(ink: WallpaperInk, labelSp: Float, showIcons: Boolean, highlight: Int) {
+    fun restyle(ink: WallpaperInk, labelSp: Float, showIcons: Boolean, highlight: Int, rowHeightPx: Int, iconGapPx: Int) {
         this.ink = ink
         this.labelSp = labelSp
         this.showIcons = showIcons
         this.highlight = highlight
+        this.rowHeightPx = rowHeightPx
+        this.iconGapPx = iconGapPx
         notifyDataSetChanged()
     }
 
@@ -162,6 +166,13 @@ class AppListAdapter(
 
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         fun bind(app: App, highlighted: Boolean, holder: RecyclerView.ViewHolder) {
+            if (rowHeightPx > 0) minimumHeight = rowHeightPx
+            (icon.layoutParams as LayoutParams).let {
+                if (iconGapPx > 0 && it.marginEnd != iconGapPx) {
+                    it.marginEnd = iconGapPx
+                    icon.layoutParams = it
+                }
+            }
             handle.visibility = if (reordering) VISIBLE else GONE
             handle.setColorFilter(ink.muted)
             handle.setOnTouchListener { _, event ->

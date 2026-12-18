@@ -78,6 +78,7 @@ class SettingsLayer(
         val layer = layer ?: return
         val finish = {
             host.removeView(layer)
+            page = null
             this.layer = null
             this.panel = null
             this.scroll = null
@@ -154,11 +155,43 @@ class SettingsLayer(
 
     // region panel
 
-    /** Builds the panel for the current palette; called again when the theme changes. */
-    private fun fillPanel() {
+    /** A page of the panel; null is the list of categories. */
+    private enum class Page(val title: Int, val icon: Int) {
+        LOOK(R.string.page_look, R.drawable.ic_look),
+        LAYOUT(R.string.page_layout, R.drawable.ic_layout),
+        HOME(R.string.page_home, R.drawable.ic_home),
+        GESTURES(R.string.page_gestures, R.drawable.ic_gesture),
+    }
+
+    private var page: Page? = null
+
+    /** Steps back out of a category; returns false when already on the list of categories. */
+    fun back(): Boolean {
+        if (page == null) return false
+        navigate(null)
+        return true
+    }
+
+    private fun navigate(target: Page?) {
+        val forward = target != null
+        val content = scroll ?: return
+        val shift = context.dp(SLIDE_DP).toFloat() * if (forward) 1 else -1
+        content.animate().alpha(0f).translationX(-shift).setDuration(SLIDE_OUT_MS).withEndAction {
+            page = target
+            fillPanel(keepScroll = false)
+            scroll?.let {
+                it.alpha = 0f
+                it.translationX = shift
+                it.animate().alpha(1f).translationX(0f).setDuration(SLIDE_IN_MS).setInterpolator(DecelerateInterpolator(1.8f)).start()
+            }
+        }.start()
+    }
+
+    /** Builds the current page for the current palette; called again when the theme changes. */
+    private fun fillPanel(keepScroll: Boolean = true) {
         val panel = panel ?: return
         val palette = look().palette
-        val keepScroll = scroll?.scrollY ?: 0
+        val scrollY = if (keepScroll) scroll?.scrollY ?: 0 else 0
         panel.removeAllViews()
         panel.background = GradientDrawable().apply {
             setColor(palette.panel)
@@ -170,33 +203,18 @@ class SettingsLayer(
             orientation = LinearLayout.VERTICAL
             setPadding(context.dp(20), context.dp(12), context.dp(20), bottom + context.dp(28))
             addView(handle())
-            addView(title())
-            section(R.string.group_theme, themeRow(palette))
-            section(R.string.pref_text_tone, choice(palette, listOf(
-                R.string.tone_auto to TextTone.AUTO,
-                R.string.tone_light to TextTone.LIGHT,
-                R.string.tone_dark to TextTone.DARK,
-            ), prefs.textTone) { prefs.textTone = it })
-            section(R.string.pref_position, choice(palette, listOf(
-                R.string.position_top to FavoritesPosition.TOP,
-                R.string.position_middle to FavoritesPosition.MIDDLE,
-                R.string.position_bottom to FavoritesPosition.BOTTOM,
-            ), prefs.favoritesPosition) { prefs.favoritesPosition = it })
-            section(R.string.pref_label_size, choice(palette, listOf(
-                R.string.size_small to LabelSize.SMALL,
-                R.string.size_medium to LabelSize.MEDIUM,
-                R.string.size_large to LabelSize.LARGE,
-            ), prefs.labelSize) { prefs.labelSize = it })
-            section(R.string.pref_icon_style, choice(palette, listOf(
-                R.string.icons_original to IconStyle.ORIGINAL,
-                R.string.icons_themed to IconStyle.THEMED,
-                R.string.icons_glyphs to IconStyle.GLYPHS,
-            ), prefs.iconStyle) { prefs.iconStyle = it })
-            section(R.string.pref_search_gesture, choice(palette, listOf(
-                R.string.gesture_down to SearchGesture.SWIPE_DOWN,
-                R.string.gesture_up to SearchGesture.SWIPE_UP,
-            ), prefs.searchGesture) { prefs.searchGesture = it })
-            addView(switches(palette))
+            when (val current = page) {
+                null -> categories(palette)
+                else -> {
+                    addView(pageTitle(current))
+                    when (current) {
+                        Page.LOOK -> lookPage(palette)
+                        Page.LAYOUT -> layoutPage(palette)
+                        Page.HOME -> homePage(palette)
+                        Page.GESTURES -> gesturesPage(palette)
+                    }
+                }
+            }
         }
         val scroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
@@ -204,7 +222,158 @@ class SettingsLayer(
         }
         this.scroll = scroll
         panel.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        scroll.post { scroll.scrollTo(0, keepScroll) }
+        scroll.post { scroll.scrollTo(0, scrollY) }
+    }
+
+    private fun LinearLayout.categories(palette: Palette) {
+        addView(TextView(context).apply {
+            setText(R.string.settings_title)
+            textSize = 28f
+            typeface = Type.light
+            setTextColor(Ink.TEXT)
+            setPadding(context.dp(2), 0, 0, context.dp(16))
+        })
+        Page.entries.forEach { target ->
+            addView(categoryRow(palette, target), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = context.dp(8) })
+        }
+    }
+
+    private fun categoryRow(palette: Palette, target: Page) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = context.dp(68)
+        setPadding(context.dp(14), context.dp(10), context.dp(12), context.dp(10))
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(Ink.PRESSED),
+            GradientDrawable().apply {
+                setColor(palette.control)
+                cornerRadius = context.dp(20).toFloat()
+            },
+            null,
+        )
+        setOnClickListener { navigate(target) }
+        addView(android.widget.ImageView(context).apply {
+            setImageResource(target.icon)
+            setColorFilter(palette.onAccent)
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(palette.accent)
+            }
+        }, LinearLayout.LayoutParams(context.dp(40), context.dp(40)).apply { marginEnd = context.dp(14) })
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply {
+                setText(target.title)
+                textSize = 17f
+                typeface = Type.regular
+                setTextColor(Ink.TEXT)
+            })
+            addView(TextView(context).apply {
+                text = summary(target)
+                textSize = 13f
+                setTextColor(Ink.TEXT_MUTED)
+                setSingleLine()
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(android.widget.ImageView(context).apply {
+            setImageResource(R.drawable.ic_chevron)
+            setColorFilter(Ink.TEXT_MUTED)
+        }, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
+    }
+
+    /** What a category holds right now, under its name. */
+    private fun summary(target: Page): String {
+        fun s(res: Int) = context.getString(res)
+        return when (target) {
+            Page.LOOK -> listOf(s(themeName(prefs.theme)), s(toneName(prefs.textTone)), s(iconStyleName(prefs.iconStyle)))
+            Page.LAYOUT -> listOf(s(positionName(prefs.favoritesPosition)), s(sizeName(prefs.labelSize)), context.getString(R.string.value_dp, prefs.sideMarginDp))
+            Page.HOME -> listOfNotNull(
+                s(R.string.pref_clock).takeIf { prefs.showClock },
+                s(R.string.pref_date).takeIf { prefs.showDate },
+                s(R.string.pref_wave).takeIf { prefs.showWave },
+                s(R.string.pref_status_bar).takeIf { prefs.showStatusBar },
+            ).ifEmpty { listOf(s(R.string.summary_bare)) }
+            Page.GESTURES -> listOf(s(gestureName(prefs.searchGesture)), s(if (prefs.waveHaptics) R.string.summary_haptics_on else R.string.summary_haptics_off))
+        }.joinToString(" · ")
+    }
+
+    private fun pageTitle(current: Page) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, context.dp(6))
+        addView(android.widget.ImageView(context).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(Ink.TEXT)
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Ink.PRESSED), null,
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Ink.TEXT)
+                },
+            )
+            contentDescription = context.getString(R.string.back)
+            setOnClickListener { navigate(null) }
+        }, LinearLayout.LayoutParams(context.dp(44), context.dp(44)).apply { marginEnd = context.dp(8) })
+        addView(TextView(context).apply {
+            setText(current.title)
+            textSize = 26f
+            typeface = Type.light
+            setTextColor(Ink.TEXT)
+        })
+    }
+
+    private fun LinearLayout.lookPage(palette: Palette) {
+        section(R.string.group_theme, themeRow())
+        section(R.string.pref_text_tone, choice(palette, listOf(
+            R.string.tone_auto to TextTone.AUTO,
+            R.string.tone_light to TextTone.LIGHT,
+            R.string.tone_dark to TextTone.DARK,
+        ), prefs.textTone) { prefs.textTone = it })
+        section(R.string.pref_icon_style, choice(palette, listOf(
+            R.string.icons_original to IconStyle.ORIGINAL,
+            R.string.icons_themed to IconStyle.THEMED,
+            R.string.icons_glyphs to IconStyle.GLYPHS,
+        ), prefs.iconStyle) { prefs.iconStyle = it })
+        addView(switches(palette, R.string.pref_icons to (prefs.showIcons to { v: Boolean -> prefs.showIcons = v })))
+    }
+
+    private fun LinearLayout.layoutPage(palette: Palette) {
+        section(R.string.pref_position, choice(palette, listOf(
+            R.string.position_top to FavoritesPosition.TOP,
+            R.string.position_middle to FavoritesPosition.MIDDLE,
+            R.string.position_bottom to FavoritesPosition.BOTTOM,
+        ), prefs.favoritesPosition) { prefs.favoritesPosition = it })
+        section(R.string.pref_label_size, choice(palette, listOf(
+            R.string.size_small to LabelSize.SMALL,
+            R.string.size_medium to LabelSize.MEDIUM,
+            R.string.size_large to LabelSize.LARGE,
+        ), prefs.labelSize) { prefs.labelSize = it })
+        slider(palette, R.string.pref_side_margin, Prefs.SIDE_MARGIN, 2, prefs.sideMarginDp) { prefs.sideMarginDp = it }
+        slider(palette, R.string.pref_top_space, Prefs.TOP_SPACE, 8, prefs.topSpaceDp) { prefs.topSpaceDp = it }
+        slider(palette, R.string.pref_row_height, Prefs.ROW_HEIGHT, 2, prefs.rowHeightDp) { prefs.rowHeightDp = it }
+        slider(palette, R.string.pref_icon_gap, Prefs.ICON_GAP, 2, prefs.iconGapDp) { prefs.iconGapDp = it }
+    }
+
+    private fun LinearLayout.homePage(palette: Palette) {
+        addView(switches(
+            palette,
+            R.string.pref_clock to (prefs.showClock to { v: Boolean -> prefs.showClock = v }),
+            R.string.pref_date to (prefs.showDate to { v: Boolean -> prefs.showDate = v }),
+            R.string.pref_wave to (prefs.showWave to { v: Boolean -> prefs.showWave = v }),
+            R.string.pref_status_bar to (prefs.showStatusBar to { v: Boolean -> prefs.showStatusBar = v }),
+        ))
+    }
+
+    private fun LinearLayout.gesturesPage(palette: Palette) {
+        section(R.string.pref_search_gesture, choice(palette, listOf(
+            R.string.gesture_down to SearchGesture.SWIPE_DOWN,
+            R.string.gesture_up to SearchGesture.SWIPE_UP,
+        ), prefs.searchGesture) { prefs.searchGesture = it })
+        addView(switches(palette, R.string.pref_haptics to (prefs.waveHaptics to { v: Boolean -> prefs.waveHaptics = v })))
     }
 
     private fun handle() = View(context).apply {
@@ -218,26 +387,27 @@ class SettingsLayer(
         }
     }
 
-    private fun title() = TextView(context).apply {
-        setText(R.string.settings_title)
-        textSize = 28f
-        typeface = Type.light
-        setTextColor(Ink.TEXT)
-        setPadding(context.dp(2), 0, 0, context.dp(4))
-    }
-
     private fun LinearLayout.section(titleRes: Int, content: View) {
         addView(TextView(context).apply {
             setText(titleRes)
             textSize = 14f
             typeface = Type.medium
             setTextColor(Ink.TEXT_MUTED)
-            setPadding(context.dp(2), context.dp(22), 0, context.dp(10))
+            setPadding(context.dp(2), context.dp(20), 0, context.dp(10))
         })
         addView(content)
     }
 
-    private fun themeRow(palette: Palette): View {
+    private fun LinearLayout.slider(palette: Palette, titleRes: Int, range: Prefs.Range, step: Int, value: Int, save: (Int) -> Unit) {
+        addView(ValueSlider(context, palette, context.getString(titleRes), range, step, value) {
+            save(it)
+            onChanged()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = context.dp(18)
+        })
+    }
+
+    private fun themeRow(): View {
         val seed = wallpaper().seed
         val items = ThemeChoice.entries.map { theme ->
             ThemeSwatches.Item(theme, context.getString(themeName(theme)), Palettes.of(theme, seed))
@@ -255,16 +425,12 @@ class SettingsLayer(
             onChanged()
         }
 
-    private fun switches(palette: Palette) = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(0, context.dp(18), 0, 0)
-        addView(switchRow(palette, R.string.pref_icons, prefs.showIcons) { prefs.showIcons = it })
-        addView(switchRow(palette, R.string.pref_wave, prefs.showWave) { prefs.showWave = it })
-        addView(switchRow(palette, R.string.pref_status_bar, prefs.showStatusBar) { prefs.showStatusBar = it })
-        addView(switchRow(palette, R.string.pref_clock, prefs.showClock) { prefs.showClock = it })
-        addView(switchRow(palette, R.string.pref_date, prefs.showDate) { prefs.showDate = it })
-        addView(switchRow(palette, R.string.pref_haptics, prefs.waveHaptics) { prefs.waveHaptics = it })
-    }
+    private fun switches(palette: Palette, vararg rows: Pair<Int, Pair<Boolean, (Boolean) -> Unit>>) =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, context.dp(14), 0, 0)
+            rows.forEach { (title, state) -> addView(switchRow(palette, title, state.first, state.second)) }
+        }
 
     private fun switchRow(palette: Palette, titleRes: Int, initial: Boolean, save: (Boolean) -> Unit): View {
         val toggle = Toggle(context, palette, initial) {
@@ -294,6 +460,35 @@ class SettingsLayer(
         ThemeChoice.ROSE -> R.string.theme_rose
     }
 
+    private fun toneName(tone: TextTone) = when (tone) {
+        TextTone.AUTO -> R.string.tone_auto
+        TextTone.LIGHT -> R.string.tone_light
+        TextTone.DARK -> R.string.tone_dark
+    }
+
+    private fun iconStyleName(style: IconStyle) = when (style) {
+        IconStyle.ORIGINAL -> R.string.icons_original
+        IconStyle.THEMED -> R.string.icons_themed
+        IconStyle.GLYPHS -> R.string.icons_glyphs
+    }
+
+    private fun positionName(position: FavoritesPosition) = when (position) {
+        FavoritesPosition.TOP -> R.string.position_top
+        FavoritesPosition.MIDDLE -> R.string.position_middle
+        FavoritesPosition.BOTTOM -> R.string.position_bottom
+    }
+
+    private fun sizeName(size: LabelSize) = when (size) {
+        LabelSize.SMALL -> R.string.size_small
+        LabelSize.MEDIUM -> R.string.size_medium
+        LabelSize.LARGE -> R.string.size_large
+    }
+
+    private fun gestureName(gesture: SearchGesture) = when (gesture) {
+        SearchGesture.SWIPE_DOWN -> R.string.gesture_down
+        SearchGesture.SWIPE_UP -> R.string.gesture_up
+    }
+
     // endregion
 
     private companion object {
@@ -306,5 +501,8 @@ class SettingsLayer(
         const val HANDLE_ALPHA = 0.25f
         const val OPEN_MS = 340L
         const val CLOSE_MS = 240L
+        const val SLIDE_DP = 28
+        const val SLIDE_OUT_MS = 110L
+        const val SLIDE_IN_MS = 200L
     }
 }

@@ -68,6 +68,22 @@ class Prefs(private val store: KeyValueStore) {
         get() = flag(KEY_STATUS_BAR, true)
         set(value) = store.put(KEY_STATUS_BAR, value.toString())
 
+    var rowHeightDp: Int
+        get() = number(KEY_ROW_HEIGHT, ROW_HEIGHT)
+        set(value) = putNumber(KEY_ROW_HEIGHT, value, ROW_HEIGHT)
+
+    var sideMarginDp: Int
+        get() = number(KEY_SIDE_MARGIN, SIDE_MARGIN)
+        set(value) = putNumber(KEY_SIDE_MARGIN, value, SIDE_MARGIN)
+
+    var topSpaceDp: Int
+        get() = number(KEY_TOP_SPACE, TOP_SPACE)
+        set(value) = putNumber(KEY_TOP_SPACE, value, TOP_SPACE)
+
+    var iconGapDp: Int
+        get() = number(KEY_ICON_GAP, ICON_GAP)
+        set(value) = putNumber(KEY_ICON_GAP, value, ICON_GAP)
+
     var showClock: Boolean
         get() = flag(KEY_CLOCK, true)
         set(value) = store.put(KEY_CLOCK, value.toString())
@@ -85,21 +101,39 @@ class Prefs(private val store: KeyValueStore) {
         return enumValues<E>().firstOrNull { it.name == stored } ?: default
     }
 
+    private fun number(key: String, range: Range): Int =
+        store.get(key)?.toIntOrNull()?.takeIf { it in range.min..range.max } ?: range.default
+
+    private fun putNumber(key: String, value: Int, range: Range) =
+        store.put(key, value.coerceIn(range.min, range.max).toString())
+
     private fun flag(key: String, default: Boolean): Boolean =
         store.get(key)?.toBooleanStrictOrNull() ?: default
 
-    private companion object {
-        const val KEY_TONE = "text_tone"
-        const val KEY_THEME = "theme"
-        const val KEY_POSITION = "favorites_position"
-        const val KEY_SEARCH = "search_gesture"
-        const val KEY_LABEL_SIZE = "label_size"
-        const val KEY_ICONS = "show_icons"
-        const val KEY_ICON_STYLE = "icon_style"
-        const val KEY_WAVE = "show_wave"
-        const val KEY_STATUS_BAR = "show_status_bar"
-        const val KEY_CLOCK = "show_clock"
-        const val KEY_DATE = "show_date"
-        const val KEY_HAPTICS = "wave_haptics"
+    /** The bounds and the default of a numeric setting, in dp. */
+    class Range(val min: Int, val max: Int, val default: Int)
+
+    companion object {
+        val ROW_HEIGHT = Range(min = 44, max = 88, default = 60)
+        val SIDE_MARGIN = Range(min = 8, max = 64, default = 28)
+        val TOP_SPACE = Range(min = 0, max = 200, default = 0)
+        val ICON_GAP = Range(min = 8, max = 36, default = 18)
+
+        private const val KEY_ROW_HEIGHT = "row_height"
+        private const val KEY_SIDE_MARGIN = "side_margin"
+        private const val KEY_TOP_SPACE = "top_space"
+        private const val KEY_ICON_GAP = "icon_gap"
+        private const val KEY_TONE = "text_tone"
+        private const val KEY_THEME = "theme"
+        private const val KEY_POSITION = "favorites_position"
+        private const val KEY_SEARCH = "search_gesture"
+        private const val KEY_LABEL_SIZE = "label_size"
+        private const val KEY_ICONS = "show_icons"
+        private const val KEY_ICON_STYLE = "icon_style"
+        private const val KEY_WAVE = "show_wave"
+        private const val KEY_STATUS_BAR = "show_status_bar"
+        private const val KEY_CLOCK = "show_clock"
+        private const val KEY_DATE = "show_date"
+        private const val KEY_HAPTICS = "wave_haptics"
     }
 }

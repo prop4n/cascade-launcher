@@ -47,4 +47,17 @@
     <string name="icons_glyphs">Glyphs</string>
     <string name="pref_wave">Alphabet wave</string>
     <string name="pref_status_bar">Status bar</string>
+    <string name="page_look">Look</string>
+    <string name="page_layout">Layout</string>
+    <string name="page_home">Home screen</string>
+    <string name="page_gestures">Gestures</string>
+    <string name="back">Back</string>
+    <string name="pref_side_margin">Side margin</string>
+    <string name="pref_top_space">Space at the top</string>
+    <string name="pref_row_height">Row height</string>
+    <string name="pref_icon_gap">Space beside icons</string>
+    <string name="value_dp">%1$d dp</string>
+    <string name="summary_bare">Nothing but your apps</string>
+    <string name="summary_haptics_on">Haptic ticks</string>
+    <string name="summary_haptics_off">No haptics</string>
 </resources>
