@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "io.github.prop4n.cascade"
+    namespace = "io.github.prop4n.relauncher"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.github.prop4n.cascade"
+        applicationId = "io.github.prop4n.relauncher"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

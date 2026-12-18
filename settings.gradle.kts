@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "cascade-launcher"
+rootProject.name = "relauncher"
 include(":app")

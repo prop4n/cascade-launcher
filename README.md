@@ -1,4 +1,4 @@
-# Cascade Launcher
+# reLauncher
 
 A minimal, customizable Android launcher with a low memory footprint.
 

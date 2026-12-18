@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Cascade</string>
+    <string name="app_name">reLauncher</string>
     <string name="hint_empty">Slide your thumb along the right edge to reach any app.\nLong-press an app to pin it here.</string>
     <string name="action_pin">Pin to home</string>
     <string name="action_unpin">Unpin</string>
@@ -128,7 +128,7 @@
     <string name="battery_level">%1$d %%</string>
     <string name="nothing_to_open">No app on this phone opens that</string>
     <string name="pref_icon_pack">Icon pack</string>
-    <string name="icon_pack_none">Cascade icons</string>
+    <string name="icon_pack_none">reLauncher icons</string>
     <string name="icon_pack_find">Find icon packs</string>
     <string name="icon_pack_fallback">Apps the pack does not cover use the style below.</string>
     <string name="action_add_widget">Add widget</string>
@@ -150,4 +150,12 @@
     <string name="edit_widgets">Widgets</string>
     <string name="edit_spaces_full">Three spaces at most</string>
     <string name="action_edit_home">Edit home screen</string>
+    <string name="default_title">Make reLauncher your home screen</string>
+    <string name="default_body">Your favorite apps within thumb reach, every other one a swipe away. Choose reLauncher in the next step.</string>
+    <string name="default_choose">Set as home screen</string>
+    <string name="default_later">Not now</string>
+    <string name="default_declined_title">reLauncher isn\'t your home screen yet</string>
+    <string name="default_declined_meaning">Until it is, the Home button takes you back to your other launcher.</string>
+    <string name="default_declined_safe">Your current home screen is kept as it is. You can switch back at any time in the system settings.</string>
+    <string name="default_retry">Try again</string>
 </resources>
